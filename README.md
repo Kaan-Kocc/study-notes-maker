@@ -1,45 +1,101 @@
+<div align="center">
+
+<img src="build/icon.png" alt="Study Notes Maker" width="120" />
+
 # Study Notes Maker
 
-Ders PDF'lerinden öğrenci tarzı ders notları ve deneme testleri hazırlayan masaüstü uygulaması. Yapay zeka tamamen bilgisayarınızda çalışır: hesap, kart veya API anahtarı gerekmez, PDF'leriniz hiçbir yere gönderilmez.
+**Ders PDF'lerini el yazısı tadında defterlere ve deneme testlerine dönüştüren masaüstü uygulaması.**
 
-*A desktop app that turns study PDFs into student-style notes and practice tests, using a free AI model that runs entirely on your own computer.*
+Yapay zeka tamamen senin bilgisayarında çalışır. Hesap, kart ya da API anahtarı yok; PDF'lerin hiçbir yere gönderilmez.
 
-## Özellikler
+![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-2.2.0-7c5cff)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-555)
+![Electron](https://img.shields.io/badge/Electron-45-47848f?logo=electron&logoColor=white)
+![Yerel yapay zeka](https://img.shields.io/badge/yapay%20zeka-yerel%20%26%20%C3%BCcretsiz-2ea44f)
 
-- PDF ekleyin, sayfa aralığı ve ayrıntı düzeyi seçip ders notu oluşturun
-- Soru sayısı ve türü seçerek deneme testi oluşturun (her sorunun kaynak sayfası gösterilir)
-- Kitaplık rafı görünümü ve defter kapakları
-- Açık / koyu tema, Türkçe ve İngilizce arayüz
-- Notları PDF olarak kaydetme veya kopyalayıp Word'e yapıştırma
-- Uzun işleri durdurup kaldığı yerden devam ettirme
+<img src="docs/screenshots/kutuphane.png" alt="Not kütüphanesi" width="860" />
 
-## Kurulum (geliştirme)
+</div>
 
-Gereksinimler: Node.js 20+ ve npm.
+---
+
+## ✨ Neler yapabilir?
+
+| | |
+|---|---|
+| 📚 **Not kütüphanesi** | Her PDF raftaki bir defter olur. Arama (Ctrl K) ile istediğin deftere anında ulaş. |
+| 📓 **Gerçek defter görünümü** | Notlar çizgili, sayfası çevrilebilen bir defterde; başlıklar, vurgular, tanım ve "dikkat" kutuları, tablolar. |
+| 🎚️ **Üç ayrıntı düzeyi** | *Kısa* (hızlı tekrar), *Normal* (çoğu kişi için ideal), *Ayrıntılı* (sınavda çıkabilecek her şey). |
+| ✅ **Deneme testleri** | Çoktan seçmeli, doğru/yanlış ve kısa cevaplı sorular. Her sorunun altında hangi sayfadan geldiği yazar. |
+| 🎨 **Defter kapakları** | Her deftere kendine özgü kapak: kraft, kompozisyon, puantiyeli, deri, spiralli ve daha fazlası. |
+| 🌙 **Açık / koyu tema** | Gece çalışmaları için koyu mod. |
+| 📤 **Dışa aktarma** | PDF olarak kaydet, metin olarak kaydet ya da tümünü kopyalayıp Word'e yapıştır. |
+| ⏸️ **Durdur ve devam et** | Uzun işleri durdur, sonra kaldığın yerden sürdür. Süre tahmini her işten önce gösterilir. |
+| 🔒 **Tamamen çevrimdışı** | Model bir kez indirildikten sonra internet gerekmez. |
+
+## 📸 Ekran görüntüleri
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/defter.png" alt="Defter görünümü" /><p align="center"><b>Defter görünümü</b></p></td>
+    <td width="50%"><img src="docs/screenshots/kapak.png" alt="Defter kapağı" /><p align="center"><b>Defter kapağı</b></p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/koyu-mod.png" alt="Koyu mod" /><p align="center"><b>Koyu mod</b></p></td>
+    <td width="50%"><img src="docs/screenshots/kapak-cesitleri.png" alt="Kapak çeşitleri" /><p align="center"><b>Kapak çeşitleri</b></p></td>
+  </tr>
+</table>
+
+## 🚀 Nasıl kullanılır?
+
+1. Uygulamayı aç ve **"Yapay zekayı indir"** düğmesine bas (bir kez, yaklaşık 2,5 GB).
+2. **"PDF ekle"** ile bir PDF seç ya da pencereye sürükle.
+3. **Defter** sekmesinde sayfa aralığını ve ayrıntı düzeyini seçip notları oluştur.
+4. **Deneme testi** sekmesinde soru sayısını ve türünü seçip testi oluştur.
+
+Her şey bilgisayarına otomatik kaydedilir.
+
+## 🛠️ Geliştirme
+
+Gereksinimler: **Node.js 20+** ve npm.
 
 ```bash
+git clone https://github.com/Kaan-Kocc/study-notes-maker.git
+cd study-notes-maker
 npm install
 npm start
 ```
 
-İlk açılışta uygulama içindeki "Yapay zekayı indir" düğmesiyle model bir kez indirilir (yaklaşık 2,5 GB). En az 8 GB RAM ve yaklaşık 3 GB boş disk alanı önerilir.
-
-## Derleme
+### Derleme
 
 ```bash
-npm run dist:win    # Windows (portable .exe)
+npm run dist:win    # Windows (taşınabilir .exe)
 npm run dist:mac    # macOS
 npm run dist:linux  # Linux
 ```
 
 Çıktılar `dist/` klasörüne yazılır.
 
-## Testler
+### Testler
 
 ```bash
 npm test
 ```
 
-## Teknolojiler
+## 💻 Sistem gereksinimleri
 
-Electron, [node-llama-cpp](https://github.com/withcatai/node-llama-cpp), pdf.js, pdf-lib, marked, DOMPurify.
+- En az **8 GB RAM** (zayıf bilgisayarlar için Ayarlar'dan daha küçük *Hızlı* model seçilebilir)
+- Yaklaşık **3 GB** boş disk alanı
+- Apple M serisi Mac'lerde ve ekran kartı olan bilgisayarlarda çok daha hızlı çalışır
+
+> **Not:** Taranmış (fotoğraf) sayfalardaki yazı okunamaz; uygulama bu sayfaları bildirir ve atlar. Yazısı seçilebilen PDF'ler sorunsuz çalışır.
+
+## 🧰 Kullanılan teknolojiler
+
+[Electron](https://www.electronjs.org/) · [node-llama-cpp](https://github.com/withcatai/node-llama-cpp) · [pdf.js](https://mozilla.github.io/pdf.js/) · [pdf-lib](https://pdf-lib.js.org/) · [marked](https://marked.js.org/) · [DOMPurify](https://github.com/cure53/DOMPurify)
+
+---
+
+<div align="center">
+<sub>Kaan tarafından geliştirildi.</sub>
+</div>
