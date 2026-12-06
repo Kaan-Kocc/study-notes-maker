@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Study Notes Maker</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="covers.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="wobble"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2.4"/></filter></svg>
+  <div id="app">
+    <header id="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">📓</div>
+        <div>
+          <div class="brand-name">Study Notes Maker</div>
+          <div class="brand-sub"></div>
+        </div>
+      </div>
+      <div class="search">
+        <span class="s-ico">🔍</span>
+        <input id="searchInput" type="text" autocomplete="off" spellcheck="false">
+        <kbd id="searchKbd">Ctrl K</kbd>
+      </div>
+      <div class="top-actions">
+        <button id="themeBtn" class="icon-btn"></button>
+        <button id="settingsBtn" class="icon-btn">⚙️</button>
+      </div>
+    </header>
+    <aside id="sidebar">
+      <button id="libBtn" class="nav-item"></button>
+      <button id="addBtn" class="btn primary block"></button>
+      <div class="side-label"></div>
+      <div id="docList" class="doc-list"></div>
+      <div class="side-bottom">
+        <div id="aiStatus" class="ai-status"></div>
+      </div>
+    </aside>
+    <main id="main"></main>
+  </div>
+  <div id="dropOverlay" class="drop-overlay hidden"><div></div></div>
+  <div id="modalRoot"></div>
+  <div id="toasts"></div>
+  <script src="vendor/marked.umd.js"></script>
+  <script src="vendor/purify.min.js"></script>
+  <script src="i18n.js"></script>
+  <script src="covers.js"></script>
+  <script src="notebook.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

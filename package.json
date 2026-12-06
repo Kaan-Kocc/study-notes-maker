@@ -1,0 +1,104 @@
+{
+  "name": "study-notes-maker",
+  "version": "2.2.0",
+  "description": "Turns study PDFs into student-style notes and practice tests with a free AI that runs on your computer.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "node scripts/vendor.js && electron .",
+    "test": "node --test --test-concurrency=1 test/core.test.js",
+    "vendor": "node scripts/vendor.js",
+    "dist:win": "node scripts/vendor.js && node scripts/prepare-ai-binaries.js && electron-builder --win --x64",
+    "dist:mac": "node scripts/vendor.js && electron-builder --mac",
+    "dist:linux": "node scripts/vendor.js && electron-builder --linux dir"
+  },
+  "author": "Study Notes Maker",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.0",
+    "node-llama-cpp": "^3.22.4",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "Study Notes Maker",
+  "private": true,
+  "build": {
+    "appId": "app.studynotesmaker.desktop",
+    "productName": "Study Notes Maker",
+    "asar": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "node_modules/**/*",
+      "!node_modules/**/{test,tests,__tests__,example,examples,docs}/**",
+      "!node_modules/pdfjs-dist/{web,image_decoders}/**",
+      "!node_modules/pdfjs-dist/**/*.map",
+      "!node_modules/pdfjs-dist/build/**",
+      "!node_modules/@node-llama-cpp/*cuda*/**",
+      "!node_modules/@node-llama-cpp/linux-arm*/**",
+      "!node_modules/node-llama-cpp/llama/gitRelease.bundle"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": true,
+      "files": [
+        "!node_modules/@node-llama-cpp/{linux-*,mac-*}/**",
+        "!node_modules/@napi-rs/canvas-linux*/**",
+        "!node_modules/@reflink/reflink-linux*/**"
+      ]
+    },
+    "portable": {
+      "artifactName": "StudyNotesMaker-${version}-portable.exe"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.icns",
+      "category": "public.app-category.education",
+      "identity": null,
+      "hardenedRuntime": false,
+      "artifactName": "StudyNotesMaker-${version}-mac.${ext}",
+      "files": [
+        "!node_modules/@node-llama-cpp/{linux-*,win-*}/**",
+        "!node_modules/@napi-rs/canvas-linux*/**",
+        "!node_modules/@reflink/reflink-linux*/**"
+      ]
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "files": [
+        "!node_modules/@node-llama-cpp/{win-*,mac-*}/**"
+      ]
+    }
+  }
+}
