@@ -227,4 +227,4 @@
 
 /* the back cover: mirrored so the spine side is on the right, rounded on the outer (left) edge */
 .nb-backcover { border-radius: 14px 4px 4px 14px; box-shadow: var(--nb-shadow); }
-.nb-backcover .cv-flip { position: absolute; inset: 0; transform: scaleX(-1); }
+.nb-backcover .cv-flip { position: absolute; inset: 0; transform: scaleX(-1); background: inherit; border-radius: inherit; isolation: isolate; }

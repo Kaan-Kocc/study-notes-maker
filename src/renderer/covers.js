@@ -256,6 +256,7 @@ function coverBack(id) {
   if (st.kind === 'leather') layers.push(h('span', { class: 'cv-stitch' }), h('span', { class: 'cv-elastic' }));
   if (st.kind === 'canvas') layers.push(h('span', { class: 'cv-stitch' }));
   if (st.kind === 'spiral') layers.push(h('span', { class: 'cv-coil' }));
+  if (st.kind === 'riso') layers.push(svgEl('cv-riso', risoSvg(st)));
   layers.push(h('span', { class: 'cv-wear' }));
   return h('div', { class: `cv cv-${st.kind} nb-page nb-backcover`, style: `--c:${st.c};--c2:${st.c2};--cink:${st.cink || st.ink};--tc:${st.tapeColor}`, 'aria-label': t('backCover') },
     h('div', { class: 'cv-flip' }, ...layers));
