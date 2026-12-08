@@ -365,3 +365,10 @@ test('math formulas are found and drawn, prices are left alone', () => {
   assert.match(html, /class="katex"/);
   assert.match(html, /&lt;b&gt;/);
 });
+
+test('emojis are removed from notes, symbols are kept', () => {
+  const { stripEmoji } = require('../src/renderer/noemoji');
+  assert.equal(stripEmoji('## 🗺️ Big picture\n> 📌 **Definition:** x\n### 📝 Recap\n- ✅ done 👍🏽'), '## Big picture\n> **Definition:** x\n### Recap\n- done ');
+  assert.equal(stripEmoji('A → B ↔ C, 5 × 3, 20 °C © 2024'), 'A → B ↔ C, 5 × 3, 20 °C © 2024');
+  assert.ok(!/🗺|📌/.test(tidyNotes('## 🗺️ Map\n> 📌 **Tanım:** y')));
+});

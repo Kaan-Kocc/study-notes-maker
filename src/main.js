@@ -8,6 +8,7 @@ const { runNotes, runQuiz, NO_CONTENT, JobError } = require('./jobs');
 const { LocalAI, CATALOG, defaultModelId } = require('./local-ai');
 const { estimateNotes, estimateQuiz } = require('./planner');
 const { LANGUAGES } = require('./prompts');
+const { stripEmoji } = require('./renderer/noemoji');
 
 app.setName('Study Notes Maker');
 if (process.env.STUDYNOTES_USER_DATA) app.setPath('userData', process.env.STUDYNOTES_USER_DATA);
@@ -319,7 +320,7 @@ function notesToMarkdown(meta, notes) {
     if (s.status !== 'done' || !s.markdown || s.markdown === NO_CONTENT) continue;
     parts.push('---', `*${s.from}–${s.to}*`, '', s.markdown, '');
   }
-  return parts.join('\n');
+  return stripEmoji(parts.join('\n'));
 }
 
 async function exportPdf(title, bodyHtml, fileName) {

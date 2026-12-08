@@ -173,7 +173,7 @@ function nbPageEl(view, i, side) {
     const face = coverFace(meta.id, meta.name, {
       cls: 'nb-page nb-cover',
       sub: t('coverPages', { from: notes.settings.from, to: notes.settings.to }),
-      extra: h('button', { class: 'nb-rename', title: t('editName'), onclick: (e) => { e.stopPropagation(); renameDoc(); } }, '✏️'),
+      extra: h('button', { class: 'nb-rename', title: t('editName'), onclick: (e) => { e.stopPropagation(); renameDoc(); } }, '✎'),
       foot: h('div', { class: 'nb-cover-foot' }, 'Study Notes Maker', h('small', null, d.toLocaleDateString(S.lang === 'tr' ? 'tr-TR' : undefined, { day: 'numeric', month: 'long', year: 'numeric' }))),
     });
     return face;

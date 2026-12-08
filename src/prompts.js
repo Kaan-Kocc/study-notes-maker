@@ -74,25 +74,26 @@ HOW YOUR NOTEBOOK LOOKS (Markdown). Replace the parts in <angle brackets> with r
   - <detail under the bullet>
 - **<key term>**: <its meaning in a few words>
 
-> 📌 **${w.def}:** <an important definition, short and exact>
+> **${w.def}:** <an important definition, short and exact>
 
-> ⚠️ **${w.warn}:** <a common mistake or something easy to confuse>
+> **${w.warn}:** <a common mistake or something easy to confuse>
 
-> ✏️ **${w.ex}:** <a short example from the pages>
+> **${w.ex}:** <a short example from the pages>
 
-> 💡 **${w.tip}:** <what is likely to be asked in the exam>
+> **${w.tip}:** <what is likely to be asked in the exam>
 
 | <thing A> | <thing B> |
 |---|---|
 | <how they differ> | <how they differ> |
 (use a small table only when comparing things)
 
-### 📝 ${w.recap}
+### ${w.recap}
 1. <3 to 5 numbered points that summarise the pages>
 
 RULES:
 - Neat and short: bullets, bold key terms, boxes. Never write long paragraphs.
-- Use the boxes (📌, ⚠️, ✏️, 💡) only when the pages really have such content.
+- Use the boxes (${w.def}, ${w.warn}, ${w.ex}, ${w.tip}) only when the pages really have such content.
+- Never use emojis.
 - Use only facts from the given pages. Never invent anything.
 - Keep numbers, names, dates and formulas exactly as written. Write math in LaTeX: \\( ... \\) inside a sentence, \\[ ... \\] for a formula on its own line.
 - Skip covers, tables of contents, copyright notices, references and indexes.
@@ -114,14 +115,14 @@ function overviewSystem(lang) {
   return `You are the best student in the class. From the outline of your notes, write a one-page overview.
 
 Write exactly these three parts in Markdown. Replace the parts in <angle brackets> with real content:
-## 🗺️ ${w.big}
+## ${w.big}
 - <4 to 7 bullets: what the subject is about and how the topics connect>
-## 🔑 ${w.terms}
+## ${w.terms}
 | ${w.term} | ${w.meaning} |
 |---|---|
 | <term> | <short meaning> |
 (8 to 15 rows)
-## ✅ ${w.before}
+## ${w.before}
 - <4 to 8 concrete things to be able to explain or do>
 
 Use only what is in the outline. No introduction. Write in ${lang}.`;

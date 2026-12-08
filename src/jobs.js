@@ -1,4 +1,5 @@
 // Long-running work: making notes and practice tests with the local AI model.
+const { stripEmoji } = require('./renderer/noemoji');
 const { planChunks, planQuestionGroups, DETAIL, QUIZ_OUT_TOKENS_PER_Q } = require('./planner');
 const P = require('./prompts');
 const { newId } = require('./store');
@@ -27,7 +28,7 @@ function isAbort(err, signal) {
 
 /** Tidies model output: removes stray text before the first heading and odd empty lines. */
 function tidyNotes(text) {
-  let t = String(text || '').replace(/<\/?think>/g, '').trim();
+  let t = stripEmoji(String(text || '').replace(/<\/?think>/g, '')).trim();
   const firstHeading = t.search(/^#{1,4}\s/m);
   if (firstHeading > 0 && firstHeading < 400) t = t.slice(firstHeading);
   t = t.replace(/^# (?!#)/gm, '## ');

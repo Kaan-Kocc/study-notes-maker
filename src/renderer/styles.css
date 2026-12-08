@@ -266,7 +266,6 @@ input[type=number] { width: 90px; }
 :root[data-theme="dark"] .nb-note-tip { background: #4c4421 !important; }
 :root[data-theme="dark"] .nb-note-ex { background: #234a32 !important; }
 .nb-tag { font-family: var(--font) !important; font-size: 11px !important; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); line-height: var(--lh); }
-.nb-tag::before { content: '📄 '; }
 .nb-skip { color: var(--ink-3); font-style: italic; }
 .nb-skip.bad { color: var(--bad); font-style: normal; }
 .nb-cont::before { content: none; }

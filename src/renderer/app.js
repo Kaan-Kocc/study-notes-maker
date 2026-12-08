@@ -1,4 +1,4 @@
-/* global marked, DOMPurify, api, I18N, mathProtect, mathRestore, mathTextHtml */
+/* global marked, DOMPurify, api, I18N, stripEmoji, mathProtect, mathRestore, mathTextHtml */
 'use strict';
 
 // `api` is provided by preload.js (window.api), `I18N` by i18n.js
@@ -102,7 +102,7 @@ marked.setOptions({ gfm: true, breaks: false });
 marked.use({ renderer: { html(token) { return esc(token.text || token.raw || ''); } } });
 function mdToHtml(md) {
   // formulas are taken out first, so Markdown can't eat their backslashes, and drawn at the end
-  let src = String(md || '');
+  let src = stripEmoji(String(md || ''));
   // a whole answer wrapped in a ```markdown block would show as raw text: unwrap it
   const fenced = src.match(/^\s*```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/i);
   if (fenced) src = fenced[1];
