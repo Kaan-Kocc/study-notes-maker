@@ -76,6 +76,8 @@ npm run dist:linux  # Linux
 
 Çıktılar `dist/` klasörüne yazılır.
 
+Yeni bir sürüm etiketi (`v2.3.0` gibi) gönderildiğinde GitHub, Windows ve Mac sürümlerini kendisi derleyip **Releases** sayfasında yayınlar. Sürüm notları `release-notes/<etiket>.md` dosyasından alınır.
+
 ### Testler
 
 ```bash
