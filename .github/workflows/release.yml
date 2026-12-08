@@ -69,7 +69,7 @@ jobs:
       - run: npm ci
       - name: Add the AI engine for both Apple Silicon and Intel Macs
         run: |
-          V=$(node -p "require('node-llama-cpp/package.json').version")
+          V=$(node -p "require('./node_modules/node-llama-cpp/package.json').version")
           npm install --no-save --force @node-llama-cpp/mac-arm64-metal@$V @node-llama-cpp/mac-x64@$V
       - run: npm run dist:mac
       - name: Zip the apps
