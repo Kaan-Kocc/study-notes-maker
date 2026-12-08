@@ -3,7 +3,7 @@
 // The notebook: shows the notes as a real notebook with a cover, a contents page and
 // lined pages that turn with buttons, the arrow keys, or by dragging/swiping.
 
-const NB = { view: null, anim: null, pending: 0, lastKey: '' };
+const NB = { view: null, anim: null, drag: null, pending: 0, lastKey: '' };
 
 
 function nbMode() { return localStorage.getItem('nbHand') === '0' ? 'plain' : 'hand'; }
@@ -270,6 +270,7 @@ const FAST_MS = 200; // turns that were asked for while another was still moving
 function nbTurn(dir) {
   const v = NB.view;
   if (!v) return;
+  nbUnstick();
   if (NB.anim) {
     NB.pending = Math.max(-4, Math.min(4, (NB.pending || 0) + dir));
     if (NB.anim.player) NB.anim.player.playbackRate = 2;
@@ -314,37 +315,44 @@ function nbPrepare(target) {
   const set = (p) => { Object.assign(leaf.style, at(p)); for (const x of shades) x.style.opacity = String(Math.sin(Math.PI * p) * 0.9); };
   set(0);
   book.append(leaf);
-  return { leaf, at, set, shade, dir, target, from: v.index, p: 0, player: null };
+  return { leaf, at, set, shade, dir, target, from: v.index, p: 0, player: null, t0: performance.now() };
 }
 
 // Moves a prepared leaf from where it is now to p = to (1 = turned, 0 = back where it was).
 async function nbFinish(tr, to, ms, easing) {
   NB.anim = tr;
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!reduce && ms > 0 && tr.leaf.isConnected) {
-    const fr = [{ ...tr.at(tr.p) }, { ...tr.at(to) }];
-    const sh = [{ opacity: tr.shade.style.opacity || '0' }, { opacity: '0' }];
-    tr.player = tr.leaf.animate(fr, { duration: ms, easing: easing || 'cubic-bezier(.22,.75,.3,1)', fill: 'forwards' });
-    if (NB.pending) tr.player.playbackRate = 2;
-    tr.shade.animate(sh, { duration: ms, fill: 'forwards' });
-    await tr.player.finished.catch(() => {});
+  tr.t0 = performance.now();
+  try {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduce && ms > 0 && tr.leaf.isConnected) {
+      const fr = [{ ...tr.at(tr.p) }, { ...tr.at(to) }];
+      const sh = [{ opacity: tr.shade.style.opacity || '0' }, { opacity: '0' }];
+      tr.player = tr.leaf.animate(fr, { duration: ms, easing: easing || 'cubic-bezier(.22,.75,.3,1)', fill: 'forwards' });
+      if (NB.pending) tr.player.playbackRate = 2;
+      tr.shade.animate(sh, { duration: ms, fill: 'forwards' });
+      // never wait longer than the animation should take, even if the browser does not report the end
+      await Promise.race([tr.player.finished.catch(() => {}), new Promise((r) => setTimeout(r, ms + 400))]);
+    }
+    const v = NB.view;
+    if (v && to === 1 && NB.anim === tr) { v.index = tr.target; S.nbPos[S.currentId] = tr.target; }
+  } finally {
+    if (NB.anim === tr) NB.anim = null;
   }
-  const v = NB.view;
-  if (v && to === 1) { v.index = tr.target; S.nbPos[S.currentId] = tr.target; }
-  NB.anim = null;
-  nbShow();
+  if (NB.anim) return; // something else took over meanwhile
+  if (NB.view && $('#nbBook')) nbShow();
   // carry out turns that were asked for while this one was moving
-  if (NB.pending && NB.view) {
+  if (NB.pending && NB.view && $('#nbBook')) {
     const dir = Math.sign(NB.pending);
     NB.pending -= dir;
     const target = nbStepTarget(dir);
     if (target !== NB.view.index) { await nbFinish(nbPrepare(target), 1, FAST_MS, 'cubic-bezier(.3,.6,.4,1)'); return; }
-    NB.pending = 0;
   }
+  NB.pending = 0;
 }
 
 async function nbGo(target, animate) {
   const v = NB.view;
+  if (v) nbUnstick();
   if (!v || NB.anim) return;
   target = nbNorm(target);
   if (target === v.index) return;
@@ -360,15 +368,60 @@ async function nbGo(target, animate) {
 
 // Dragging a page: the page follows the mouse or finger and turns (or falls back) when let go.
 // A short click on the left or right part of the notebook turns the page too.
+// Ends the current press or drag: the page turns if it was pulled far or fast enough, otherwise it
+// falls back. A short click (no drag) on the outer part of a page turns it.
+function nbDragEnd(e, cancelled) {
+  const s = NB.drag;
+  if (!s) return;
+  NB.drag = null;
+  if (s.tr) {
+    if (performance.now() - s.lastT > 90) s.vx = 0; // the mouse stopped before letting go
+    const fling = -s.tr.dir * s.vx; // px per ms in the turning direction
+    const done = !cancelled && (s.tr.p > 0.3 || fling > 0.35);
+    const left = done ? 1 - s.tr.p : s.tr.p;
+    s.tr.dragging = false;
+    NB.anim = null;
+    nbFinish(s.tr, done ? 1 : 0, Math.max(120, left * TURN_MS), 'cubic-bezier(.2,.8,.3,1)');
+    return;
+  }
+  if (cancelled || !e || !NB.view) return;
+  const dx = e.clientX - s.x0; const dy = e.clientY - s.y0;
+  if (Math.abs(dx) > 6 || Math.abs(dy) > 6 || performance.now() - s.t0 > 500) return;
+  const r = s.book.getBoundingClientRect();
+  const fx = (e.clientX - r.left) / r.width;
+  if (NB.view.spread ? fx > 0.5 : fx > 0.62) nbTurn(1);
+  else if (NB.view.spread ? fx < 0.5 : fx < 0.38) nbTurn(-1);
+}
+
+// If a turn ever gets stuck (it should not), drop it so the notebook keeps working.
+function nbUnstick() {
+  const a = NB.anim;
+  if (!a) return false;
+  if (a.dragging && NB.drag && NB.drag.tr === a && NB.drag.book.isConnected) return false; // a real drag in progress
+  if (!a.dragging && performance.now() - (a.t0 || 0) < 2500) return false; // still moving normally
+  try { if (a.player) a.player.cancel(); } catch { /* ignore */ }
+  NB.anim = null; NB.drag = null; NB.pending = 0;
+  if (NB.view && $('#nbBook')) nbShow();
+  return true;
+}
+window.addEventListener('blur', () => { if (NB.drag) nbDragEnd(null, true); });
+
 function nbAttachPointer(book) {
-  let g = null;
   const blocked = (el) => el && el.closest && el.closest('a, button, input, textarea, select, .nb-rename');
   book.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !NB.view || blocked(e.target)) return;
-    g = { x0: e.clientX, y0: e.clientY, t0: performance.now(), id: e.pointerId, tr: null, lastX: e.clientX, lastT: performance.now(), vx: 0 };
+    const d = NB.drag;
+    if (d) {
+      if (d.id !== e.pointerId && d.tr) return; // a second finger while one is dragging: ignore it
+      nbDragEnd(null, true); // an old press whose release never arrived
+    }
+    NB.drag = { book, x0: e.clientX, y0: e.clientY, t0: performance.now(), id: e.pointerId, tr: null, lastX: e.clientX, lastT: performance.now(), vx: 0 };
   });
   book.addEventListener('pointermove', (e) => {
-    if (!g || e.pointerId !== g.id) return;
+    const g = NB.drag;
+    if (!g || e.pointerId !== g.id || g.book !== book) return;
+    // the button was let go somewhere we did not hear about: finish the drag now
+    if (e.pointerType === 'mouse' && e.buttons === 0) { nbDragEnd(e, false); return; }
     const dx = e.clientX - g.x0; const dy = e.clientY - g.y0;
     const now = performance.now();
     const dt = Math.max(1, now - g.lastT);
@@ -380,6 +433,7 @@ function nbAttachPointer(book) {
       const target = nbStepTarget(dir);
       if (target === NB.view.index) return;
       g.tr = nbPrepare(target);
+      g.tr.dragging = true;
       NB.anim = g.tr; // keeps keys and buttons from starting another turn meanwhile
       try { book.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     }
@@ -388,28 +442,13 @@ function nbAttachPointer(book) {
     g.tr.set(g.tr.p);
   });
   const end = (e, cancelled) => {
+    const g = NB.drag;
     if (!g || e.pointerId !== g.id) return;
-    const s = g; g = null;
-    if (s.tr) {
-      if (performance.now() - s.lastT > 90) s.vx = 0; // the mouse stopped before letting go
-      const fling = -s.tr.dir * s.vx; // px per ms in the turning direction
-      const done = !cancelled && (s.tr.p > 0.3 || fling > 0.35);
-      const left = done ? 1 - s.tr.p : s.tr.p;
-      NB.anim = null;
-      nbFinish(s.tr, done ? 1 : 0, Math.max(120, left * TURN_MS), 'cubic-bezier(.2,.8,.3,1)');
-      return;
-    }
-    if (cancelled) return;
-    // a quick click (not a drag) on the outer part of a page turns it
-    const dx = e.clientX - s.x0; const dy = e.clientY - s.y0;
-    if (Math.abs(dx) > 6 || Math.abs(dy) > 6 || performance.now() - s.t0 > 500) return;
-    const r = book.getBoundingClientRect();
-    const fx = (e.clientX - r.left) / r.width;
-    if (NB.view.spread ? fx > 0.5 : fx > 0.62) nbTurn(1);
-    else if (NB.view.spread ? fx < 0.5 : fx < 0.38) nbTurn(-1);
+    nbDragEnd(e, cancelled);
   };
   book.addEventListener('pointerup', (e) => end(e, false));
   book.addEventListener('pointercancel', (e) => end(e, true));
+  book.addEventListener('lostpointercapture', (e) => end(e, false));
   // the mouse wheel turns pages too, unless the page under the mouse can still scroll
   let acc = 0; let accT = 0;
   book.addEventListener('wheel', (e) => {
