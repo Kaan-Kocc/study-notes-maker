@@ -1,13 +1,13 @@
 {
   "name": "study-notes-maker",
-  "version": "2.2.7",
+  "version": "2.3.0",
   "description": "Turns study PDFs into student-style notes and practice tests with a free AI that runs on your computer.",
   "main": "src/main.js",
   "scripts": {
     "start": "node scripts/vendor.js && electron .",
     "test": "node --test --test-concurrency=1 test/core.test.js",
     "vendor": "node scripts/vendor.js",
-    "dist:win": "node scripts/vendor.js && node scripts/prepare-ai-binaries.js && electron-builder --win --x64",
+    "dist:win": "node scripts/vendor.js && node scripts/prepare-ai-binaries.js && node scripts/build-win.js",
     "dist:mac": "node scripts/vendor.js && electron-builder --mac",
     "dist:linux": "node scripts/vendor.js && electron-builder --linux dir"
   },
@@ -50,7 +50,7 @@
     "win": {
       "target": [
         {
-          "target": "portable",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
@@ -98,8 +98,26 @@
         "!node_modules/@node-llama-cpp/{win-*,mac-*}/**"
       ]
     },
-    "portable": {
-      "artifactName": "StudyNotesMaker-${version}-portable.exe"
-    }
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Study Notes Maker",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerLanguages": [
+        "tr_TR",
+        "en_US"
+      ],
+      "language": "1055",
+      "artifactName": "StudyNotesMaker-${version}-Kurulum.${ext}"
+    },
+    "electronLanguages": [
+      "tr",
+      "en-US"
+    ],
+    "publish": null
   }
 }
