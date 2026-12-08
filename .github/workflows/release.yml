@@ -61,7 +61,7 @@ jobs:
   mac:
     needs: check
     if: needs.check.outputs.needed == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
