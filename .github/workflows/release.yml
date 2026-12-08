@@ -1,6 +1,8 @@
 # Builds the app for Windows and Mac and publishes a GitHub release
 # whenever the version in package.json changes on main (for example 2.3.0 -> 2.4.0).
 # If that version already has a release, nothing happens.
+# Running it by hand (Actions > Release > Run workflow) always builds, as a test,
+# but only publishes when the version is new.
 name: Release
 
 on:
@@ -19,7 +21,7 @@ jobs:
       tag: ${{ steps.v.outputs.tag }}
       needed: ${{ steps.v.outputs.needed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
@@ -34,11 +36,11 @@ jobs:
 
   windows:
     needs: check
-    if: needs.check.outputs.needed == 'true'
+    if: needs.check.outputs.needed == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -51,18 +53,18 @@ jobs:
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item $exe.FullName out/StudyNotesMaker-Kurulum.exe
           Compress-Archive -Path out/StudyNotesMaker-Kurulum.exe -DestinationPath StudyNotesMaker-Windows.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: windows
           path: StudyNotesMaker-Windows.zip
 
   mac:
     needs: check
-    if: needs.check.outputs.needed == 'true'
+    if: needs.check.outputs.needed == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -76,19 +78,20 @@ jobs:
         run: |
           ditto -c -k --keepParent "dist/mac-arm64/Study Notes Maker.app" StudyNotesMaker-Mac-AppleSilicon.zip
           ditto -c -k --keepParent "dist/mac/Study Notes Maker.app" StudyNotesMaker-Mac-Intel.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: mac
           path: StudyNotesMaker-Mac-*.zip
 
   release:
     needs: [check, windows, mac]
+    if: needs.check.outputs.needed == 'true'
     env:
       TAG: ${{ needs.check.outputs.tag }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
         with:
           path: files
           merge-multiple: true
@@ -96,7 +99,7 @@ jobs:
         run: |
           if [ -f "release-notes/$TAG.md" ]; then cp "release-notes/$TAG.md" notes.md
           else echo "Study Notes Maker $TAG" > notes.md; fi
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
