@@ -1,6 +1,6 @@
 {
   "name": "study-notes-maker",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Turns study PDFs into student-style notes and practice tests with a free AI that runs on your computer.",
   "main": "src/main.js",
   "scripts": {

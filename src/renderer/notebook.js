@@ -3,7 +3,7 @@
 // The notebook: shows the notes as a real notebook with a cover, a contents page and
 // lined pages that turn with buttons, the arrow keys, or by dragging/swiping.
 
-const NB = { view: null, anim: false, lastKey: '' };
+const NB = { view: null, anim: null, pending: 0, lastKey: '' };
 
 
 function nbMode() { return localStorage.getItem('nbHand') === '0' ? 'plain' : 'hand'; }
@@ -247,13 +247,92 @@ function nbShow() {
   nbIndicator();
 }
 
-async function nbTurn(dir) {
+// How far one turn goes from the current page in a direction (two pages in a spread).
+function nbStepTarget(dir) {
   const v = NB.view;
-  if (!v || NB.anim) return;
   const step = v.spread ? (dir > 0 ? (v.index === 0 ? 1 : 2) : (v.index <= 1 ? v.index : 2)) : 1;
-  const target = nbNorm(v.index + dir * step);
+  return nbNorm(v.index + dir * step);
+}
+
+const TURN_MS = 380; // a normal turn
+const FAST_MS = 200; // turns that were asked for while another was still moving
+
+// Turns are never dropped: a turn asked for while a page is moving waits in line,
+// and the moving page speeds up so the notebook keeps up with fast clicks or a held key.
+function nbTurn(dir) {
+  const v = NB.view;
+  if (!v) return;
+  if (NB.anim) {
+    NB.pending = Math.max(-4, Math.min(4, (NB.pending || 0) + dir));
+    if (NB.anim.player) NB.anim.player.playbackRate = 2;
+    return;
+  }
+  const target = nbStepTarget(dir);
   if (target === v.index) return;
-  await nbGo(target, true);
+  nbGo(target, true);
+}
+
+// Puts a turning leaf on the book for a turn to `target`; at(p) gives its look at progress p (0..1).
+function nbPrepare(target) {
+  const v = NB.view;
+  const book = $('#nbBook');
+  const dir = target > v.index ? 1 : -1;
+  const old = nbVisible(v.index).map((x) => (x !== null && x < v.pages.length ? x : null));
+  const neu = nbVisible(target).map((x) => (x !== null && x < v.pages.length ? x : null));
+  const face = (i, side) => { const f = h('div', { class: 'nb-face ' + side }); f.append(i === null ? h('div', { class: 'nb-page nb-empty' }) : nbPageEl(v, i, side === 'back' ? (dir > 0 ? 'left' : 'right') : '')); return f; };
+  let leaf; let at;
+  if (v.spread) {
+    if (dir > 0) {
+      nbDraw([old[0], neu[1]]);
+      leaf = h('div', { class: 'nb-leaf', style: `left:${v.pw}px;width:${v.pw}px;height:${v.ph}px;transform-origin:left center` }, face(old[1], 'front'), face(neu[0], 'back'));
+      at = (p) => ({ transform: `rotateY(${(-180 * p).toFixed(2)}deg)` });
+    } else {
+      nbDraw([neu[0], old[1]]);
+      leaf = h('div', { class: 'nb-leaf', style: `left:0;width:${v.pw}px;height:${v.ph}px;transform-origin:right center` }, face(old[0], 'front'), face(neu[1], 'back'));
+      at = (p) => ({ transform: `rotateY(${(180 * p).toFixed(2)}deg)` });
+    }
+  } else if (dir > 0) {
+    nbDraw([neu[0]]);
+    leaf = h('div', { class: 'nb-leaf', style: `left:0;width:${v.pw}px;height:${v.ph}px;transform-origin:left center` }, face(old[0], 'front'));
+    at = (p) => ({ transform: `rotateY(${(-100 * p).toFixed(2)}deg)`, opacity: String(1 - p) });
+  } else {
+    nbDraw([old[0]]);
+    leaf = h('div', { class: 'nb-leaf', style: `left:0;width:${v.pw}px;height:${v.ph}px;transform-origin:left center` }, face(neu[0], 'front'));
+    at = (p) => ({ transform: `rotateY(${(-100 * (1 - p)).toFixed(2)}deg)`, opacity: String(p) });
+  }
+  // a soft shadow that darkens the page as it lifts
+  const shades = [...leaf.children].map((f) => { const sh = h('div', { class: 'nb-leaf-shade' }); f.append(sh); return sh; });
+  const shade = { style: { get opacity() { return shades[0].style.opacity; } }, animate: (k, o) => shades.map((x) => x.animate(k, o)) };
+  const set = (p) => { Object.assign(leaf.style, at(p)); for (const x of shades) x.style.opacity = String(Math.sin(Math.PI * p) * 0.9); };
+  set(0);
+  book.append(leaf);
+  return { leaf, at, set, shade, dir, target, from: v.index, p: 0, player: null };
+}
+
+// Moves a prepared leaf from where it is now to p = to (1 = turned, 0 = back where it was).
+async function nbFinish(tr, to, ms, easing) {
+  NB.anim = tr;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduce && ms > 0 && tr.leaf.isConnected) {
+    const fr = [{ ...tr.at(tr.p) }, { ...tr.at(to) }];
+    const sh = [{ opacity: tr.shade.style.opacity || '0' }, { opacity: '0' }];
+    tr.player = tr.leaf.animate(fr, { duration: ms, easing: easing || 'cubic-bezier(.22,.75,.3,1)', fill: 'forwards' });
+    if (NB.pending) tr.player.playbackRate = 2;
+    tr.shade.animate(sh, { duration: ms, fill: 'forwards' });
+    await tr.player.finished.catch(() => {});
+  }
+  const v = NB.view;
+  if (v && to === 1) { v.index = tr.target; S.nbPos[S.currentId] = tr.target; }
+  NB.anim = null;
+  nbShow();
+  // carry out turns that were asked for while this one was moving
+  if (NB.pending && NB.view) {
+    const dir = Math.sign(NB.pending);
+    NB.pending -= dir;
+    const target = nbStepTarget(dir);
+    if (target !== NB.view.index) { await nbFinish(nbPrepare(target), 1, FAST_MS, 'cubic-bezier(.3,.6,.4,1)'); return; }
+    NB.pending = 0;
+  }
 }
 
 async function nbGo(target, animate) {
@@ -261,43 +340,85 @@ async function nbGo(target, animate) {
   if (!v || NB.anim) return;
   target = nbNorm(target);
   if (target === v.index) return;
-  const dir = target > v.index ? 1 : -1;
-  const old = nbVisible(v.index).map((x) => (x !== null && x < v.pages.length ? x : null));
-  const neu = nbVisible(target).map((x) => (x !== null && x < v.pages.length ? x : null));
-  v.index = target;
-  S.nbPos[S.currentId] = target;
   const book = $('#nbBook');
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!animate || !book || reduce) { nbShow(); return; }
-  NB.anim = true;
-  try {
-    let leaf; let frames;
-    const face = (i, side) => { const f = h('div', { class: 'nb-face ' + side }); f.append(i === null ? h('div', { class: 'nb-page nb-empty' }) : nbPageEl(v, i, side === 'back' ? (dir > 0 ? 'left' : 'right') : '')); return f; };
-    if (v.spread) {
-      if (dir > 0) {
-        nbDraw([old[0], neu[1]]);
-        leaf = h('div', { class: 'nb-leaf', style: `left:${v.pw}px;width:${v.pw}px;height:${v.ph}px;transform-origin:left center` }, face(old[1], 'front'), face(neu[0], 'back'));
-        frames = [{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(-180deg)' }];
-      } else {
-        nbDraw([neu[0], old[1]]);
-        leaf = h('div', { class: 'nb-leaf', style: `left:0;width:${v.pw}px;height:${v.ph}px;transform-origin:right center` }, face(old[0], 'front'), face(neu[1], 'back'));
-        frames = [{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(180deg)' }];
-      }
-    } else if (dir > 0) {
-      nbDraw([neu[0]]);
-      leaf = h('div', { class: 'nb-leaf', style: `left:0;width:${v.pw}px;height:${v.ph}px;transform-origin:left center` }, face(old[0], 'front'));
-      frames = [{ transform: 'rotateY(0deg)', opacity: 1 }, { transform: 'rotateY(-100deg)', opacity: 0 }];
-    } else {
-      nbDraw([old[0]]);
-      leaf = h('div', { class: 'nb-leaf', style: `left:0;width:${v.pw}px;height:${v.ph}px;transform-origin:left center` }, face(neu[0], 'front'));
-      frames = [{ transform: 'rotateY(-100deg)', opacity: 0 }, { transform: 'rotateY(0deg)', opacity: 1 }];
-    }
-    book.append(leaf);
-    await leaf.animate(frames, { duration: 620, easing: 'cubic-bezier(.45,.05,.3,1)' }).finished.catch(() => {});
-  } finally {
-    NB.anim = false;
+  if (!animate || !book) {
+    v.index = target;
+    S.nbPos[S.currentId] = target;
     nbShow();
+    return;
   }
+  await nbFinish(nbPrepare(target), 1, TURN_MS);
+}
+
+// Dragging a page: the page follows the mouse or finger and turns (or falls back) when let go.
+// A short click on the left or right part of the notebook turns the page too.
+function nbAttachPointer(book) {
+  let g = null;
+  const blocked = (el) => el && el.closest && el.closest('a, button, input, textarea, select, .nb-rename');
+  book.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !NB.view || blocked(e.target)) return;
+    g = { x0: e.clientX, y0: e.clientY, t0: performance.now(), id: e.pointerId, tr: null, lastX: e.clientX, lastT: performance.now(), vx: 0 };
+  });
+  book.addEventListener('pointermove', (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x0; const dy = e.clientY - g.y0;
+    const now = performance.now();
+    const dt = Math.max(1, now - g.lastT);
+    g.vx = 0.7 * g.vx + 0.3 * ((e.clientX - g.lastX) / dt);
+    g.lastX = e.clientX; g.lastT = now;
+    if (!g.tr) {
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) || NB.anim) return;
+      const dir = dx < 0 ? 1 : -1;
+      const target = nbStepTarget(dir);
+      if (target === NB.view.index) return;
+      g.tr = nbPrepare(target);
+      NB.anim = g.tr; // keeps keys and buttons from starting another turn meanwhile
+      try { book.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    }
+    const span = NB.view.spread ? NB.view.pw * 1.6 : NB.view.pw * 0.9;
+    g.tr.p = Math.max(0, Math.min(1, (-g.tr.dir * dx) / span));
+    g.tr.set(g.tr.p);
+  });
+  const end = (e, cancelled) => {
+    if (!g || e.pointerId !== g.id) return;
+    const s = g; g = null;
+    if (s.tr) {
+      if (performance.now() - s.lastT > 90) s.vx = 0; // the mouse stopped before letting go
+      const fling = -s.tr.dir * s.vx; // px per ms in the turning direction
+      const done = !cancelled && (s.tr.p > 0.3 || fling > 0.35);
+      const left = done ? 1 - s.tr.p : s.tr.p;
+      NB.anim = null;
+      nbFinish(s.tr, done ? 1 : 0, Math.max(120, left * TURN_MS), 'cubic-bezier(.2,.8,.3,1)');
+      return;
+    }
+    if (cancelled) return;
+    // a quick click (not a drag) on the outer part of a page turns it
+    const dx = e.clientX - s.x0; const dy = e.clientY - s.y0;
+    if (Math.abs(dx) > 6 || Math.abs(dy) > 6 || performance.now() - s.t0 > 500) return;
+    const r = book.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / r.width;
+    if (NB.view.spread ? fx > 0.5 : fx > 0.62) nbTurn(1);
+    else if (NB.view.spread ? fx < 0.5 : fx < 0.38) nbTurn(-1);
+  };
+  book.addEventListener('pointerup', (e) => end(e, false));
+  book.addEventListener('pointercancel', (e) => end(e, true));
+  // the mouse wheel turns pages too, unless the page under the mouse can still scroll
+  let acc = 0; let accT = 0;
+  book.addEventListener('wheel', (e) => {
+    if (!NB.view || e.ctrlKey) return;
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const body = e.target.closest && e.target.closest('.nb-body');
+    if (body && body.scrollHeight > body.clientHeight + 2 && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+      const atEnd = d > 0 ? body.scrollTop + body.clientHeight >= body.scrollHeight - 2 : body.scrollTop <= 0;
+      if (!atEnd) return;
+    }
+    e.preventDefault();
+    const now = performance.now();
+    if (now - accT > 250) acc = 0;
+    accT = now;
+    acc += e.deltaMode === 1 ? d * 30 : d;
+    if (Math.abs(acc) >= 60) { nbTurn(acc > 0 ? 1 : -1); acc = 0; }
+  }, { passive: false });
 }
 
 /** Sizes the notebook to the window and (re)builds the pages when needed. */
@@ -339,15 +460,7 @@ function renderNotebookView(extra) {
   const wrap = h('div', { class: 'nb-wrap', id: 'nbHost' });
   const mode = nbMode();
   const book = h('div', { class: 'nb-book', id: 'nbBook' });
-  let x0 = null; let y0 = null;
-  book.addEventListener('pointerdown', (e) => { if (e.button === 0) { x0 = e.clientX; y0 = e.clientY; } });
-  book.addEventListener('pointerup', (e) => {
-    if (x0 === null) return;
-    const dx = e.clientX - x0; const dy = e.clientY - y0;
-    x0 = null;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) nbTurn(dx < 0 ? 1 : -1);
-  });
-  book.addEventListener('pointercancel', () => { x0 = null; });
+  nbAttachPointer(book);
   wrap.append(
     h('div', { class: 'toolbar nb-toolbar' },
       h('button', { class: 'btn nb-turn', id: 'nbPrev', title: t('prevPage'), onclick: () => nbTurn(-1) }, '‹'),

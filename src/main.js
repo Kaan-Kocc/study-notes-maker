@@ -19,10 +19,38 @@ let ai = null;
 const pdfWorker = new PdfWorker();
 let currentJob = null; // { docId, kind, ctrl } - the AI does one job at a time
 
+// If something goes wrong while starting, write it down and tell the user instead of
+// silently doing nothing.
+function logProblem(where, err) {
+  const text = `[${new Date().toISOString()}] ${where}: ${err && err.stack ? err.stack : String(err)}\n`;
+  try {
+    const dir = app.getPath('userData');
+    require('node:fs').mkdirSync(dir, { recursive: true });
+    require('node:fs').appendFileSync(path.join(dir, 'hata-kaydi.txt'), text);
+  } catch { /* nothing more we can do */ }
+  return text;
+}
+let startupDone = false;
+process.on('uncaughtException', (err) => {
+  const text = logProblem('uncaughtException', err);
+  if (!startupDone) {
+    try { dialog.showErrorBox('Study Notes Maker açılamadı', 'Uygulama açılırken bir sorun oldu. Lütfen bu mesajın ekran görüntüsünü gönderin.\n\n' + text.slice(0, 1500)); } catch { /* ignore */ }
+    app.exit(1);
+  }
+});
+process.on('unhandledRejection', (err) => { logProblem('unhandledRejection', err); });
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  // a second click on the app brings the open window to the front (and shows it if it was hidden)
+  app.on('second-instance', () => {
+    if (!app.isReady()) return;
+    if (!win || win.isDestroyed()) { createWindow(); return; }
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
 }
 
 function send(channel, payload) {
@@ -55,7 +83,10 @@ function createWindow() {
     title: 'Study Notes Maker', backgroundColor: '#f6f4ef', show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { if (win && !win.isDestroyed()) win.show(); });
+  // some graphics drivers never send 'ready-to-show': show the window anyway after a moment
+  setTimeout(() => { if (win && !win.isDestroyed() && !win.isVisible()) win.show(); }, 3000);
+  win.webContents.on('render-process-gone', (_e, d) => logProblem('render-process-gone', JSON.stringify(d)));
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) e.preventDefault(); });
@@ -325,7 +356,12 @@ app.whenReady().then(() => {
   buildMenu();
   registerIpc();
   createWindow();
+  startupDone = true;
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+}).catch((err) => {
+  const text = logProblem('startup', err);
+  try { dialog.showErrorBox('Study Notes Maker açılamadı', 'Uygulama açılırken bir sorun oldu. Lütfen bu mesajın ekran görüntüsünü gönderin.\n\n' + text.slice(0, 1500)); } catch { /* ignore */ }
+  app.exit(1);
 });
 
 app.on('window-all-closed', () => {
