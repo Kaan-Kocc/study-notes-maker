@@ -350,3 +350,18 @@ test('model download: resumes after a cut, checks the checksum, can be cancelled
     server.close();
   }
 });
+
+test('math formulas are found and drawn, prices are left alone', () => {
+  const vm = require('node:vm');
+  const ctx = { katex: require('katex') };
+  vm.createContext(ctx);
+  vm.runInContext(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'renderer', 'math.js'), 'utf8') + ';this.mathProtect=mathProtect;this.mathTextHtml=mathTextHtml;', ctx);
+  const md = 'Solve \\( t_1 = 3 \\) and\n\\[\n\\begin{cases} a \\\\ b \\end{cases}\n\\]\n$E=mc^2$ costs $5 and $10. `\\(code\\)`\n\\begin{cases} x \\end{cases}';
+  const { list, text } = ctx.mathProtect(md);
+  assert.deepEqual(list.map((m) => m.display), [false, true, false, true]);
+  assert.match(text, /costs \$5 and \$10/);
+  assert.match(text, /`\\\(code\\\)`/);
+  const html = ctx.mathTextHtml('x is \\( \\frac{1}{2} \\) <b>');
+  assert.match(html, /class="katex"/);
+  assert.match(html, /&lt;b&gt;/);
+});

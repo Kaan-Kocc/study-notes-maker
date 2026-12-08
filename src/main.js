@@ -326,7 +326,11 @@ async function exportPdf(title, bodyHtml, fileName) {
   const r = await dialog.showSaveDialog(win, { defaultPath: safeFileName(fileName || title) + '.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (r.canceled || !r.filePath) return false;
   const css = await fsp.readFile(path.join(__dirname, 'renderer', 'print.css'), 'utf8');
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>${escapeHtml(title)}</title><style>${css}</style></head><body>${bodyHtml}</body></html>`;
+  // the math formulas need KaTeX's styles and fonts; point the fonts at the app's own copy
+  const kdir = path.join(__dirname, 'renderer', 'vendor', 'katex');
+  const kfonts = require('node:url').pathToFileURL(path.join(kdir, 'fonts')).href;
+  const kcss = (await fsp.readFile(path.join(kdir, 'katex.min.css'), 'utf8')).replace(/url\(fonts\//g, `url(${kfonts}/`);
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src file:"><title>${escapeHtml(title)}</title><style>${kcss}</style><style>${css}</style></head><body>${bodyHtml}</body></html>`;
   const tmp = path.join(os.tmpdir(), 'studynotes-print-' + Date.now() + '.html');
   await fsp.writeFile(tmp, html, 'utf8');
   const pw = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true } });

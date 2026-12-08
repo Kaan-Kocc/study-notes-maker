@@ -1,4 +1,4 @@
-/* global marked, DOMPurify, api, I18N */
+/* global marked, DOMPurify, api, I18N, mathProtect, mathRestore, mathTextHtml */
 'use strict';
 
 // `api` is provided by preload.js (window.api), `I18N` by i18n.js
@@ -101,8 +101,18 @@ marked.setOptions({ gfm: true, breaks: false });
 // Notes never need raw HTML: show any HTML in the AI's answer as plain text instead of running it.
 marked.use({ renderer: { html(token) { return esc(token.text || token.raw || ''); } } });
 function mdToHtml(md) {
-  return DOMPurify.sanitize(marked.parse(String(md || '')), { USE_PROFILES: { html: true }, FORBID_TAGS: ['style', 'img', 'form', 'input'], FORBID_ATTR: ['style'] });
+  // formulas are taken out first, so Markdown can't eat their backslashes, and drawn at the end
+  let src = String(md || '');
+  // a whole answer wrapped in a ```markdown block would show as raw text: unwrap it
+  const fenced = src.match(/^\s*```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/i);
+  if (fenced) src = fenced[1];
+  // "###Heading" (no space) is not a heading in Markdown, but the AI means one
+  src = src.replace(/^( {0,3})(#{2,6})(?=[^\s#])/gm, '$1$2 ');
+  const { text, list } = mathProtect(src);
+  const clean = DOMPurify.sanitize(marked.parse(text), { USE_PROFILES: { html: true }, FORBID_TAGS: ['style', 'img', 'form', 'input'], FORBID_ATTR: ['style'] });
+  return mathRestore(clean, list);
 }
+function mt(text) { return h('span', { html: mathTextHtml(text) }); }
 function mdEl(md, cls = '') {
   return h('div', { class: 'md ' + cls, html: mdToHtml(md) });
 }
@@ -998,7 +1008,7 @@ function renderQuiz(quiz) {
   quiz.questions.forEach((q, i) => {
     const a = quiz.answers[i] || {};
     const box = h('div', { class: 'q' });
-    box.append(h('div', { class: 'q-head' }, h('div', { class: 'q-num' }, i + 1), h('div', { class: 'q-text' }, q.question), h('div', { class: 'q-type' }, typeName(q.type))));
+    box.append(h('div', { class: 'q-head' }, h('div', { class: 'q-num' }, i + 1), h('div', { class: 'q-text', html: mathTextHtml(q.question) }), h('div', { class: 'q-type' }, typeName(q.type))));
     const pageNote = q.page ? h('div', { class: 'small muted', style: 'margin-top:4px' }, t('seePage', { p: q.page })) : null;
     if (q.type === 'short_answer') {
       const ta = h('textarea', { placeholder: t('typeAnswer'), disabled: quiz.submitted });
@@ -1008,8 +1018,8 @@ function renderQuiz(quiz) {
       if (quiz.submitted) {
         box.append(h('div', { class: 'feedback' + (a.self === 'right' ? ' right' : a.self === 'wrong' ? ' wrong' : '') },
           h('div', { class: 'fb-t' }, a.self === 'right' ? t('markedRight') : a.self === 'wrong' ? t('markedWrong') : t('modelAnswer')),
-          h('div', null, h('b', null, t('answer')), q.answer),
-          q.explanation ? h('div', { class: 'muted', style: 'margin-top:4px' }, q.explanation) : null,
+          h('div', null, h('b', null, t('answer')), mt(q.answer)),
+          q.explanation ? h('div', { class: 'muted', style: 'margin-top:4px', html: mathTextHtml(q.explanation) }) : null,
           pageNote,
           h('div', { class: 'self' },
             h('button', { class: 'btn small', onclick: () => { quiz.answers[i] = { ...a, self: 'right' }; saveQuizSoon(docId, quiz); render(); } }, t('gotRight')),
@@ -1026,7 +1036,7 @@ function renderQuiz(quiz) {
         opts.append(h('button', {
           class: cls, disabled: quiz.submitted,
           onclick: () => { quiz.answers[i] = { choice: k }; saveQuizSoon(docId, quiz); opts.querySelectorAll('.opt').forEach((b, kk) => b.classList.toggle('sel', kk === k)); },
-        }, h('span', { class: 'letter' }, q.type === 'true_false' ? tfLetter(q, k) : letters[k]), h('span', null, o)));
+        }, h('span', { class: 'letter' }, q.type === 'true_false' ? tfLetter(q, k) : letters[k]), h('span', { html: mathTextHtml(o) })));
       });
       box.append(opts);
       if (quiz.submitted) {
@@ -1034,8 +1044,8 @@ function renderQuiz(quiz) {
         const unanswered = a.choice === undefined;
         box.append(h('div', { class: 'feedback ' + (ok ? 'right' : 'wrong') },
           h('div', { class: 'fb-t' }, ok ? t('correct') : unanswered ? t('notAnswered') : t('notQuite')),
-          !ok ? h('div', null, h('b', null, t('correctAnswer')), q.options[q.correct]) : null,
-          q.explanation ? h('div', { style: 'margin-top:3px' }, q.explanation) : null,
+          !ok ? h('div', null, h('b', null, t('correctAnswer')), mt(q.options[q.correct])) : null,
+          q.explanation ? h('div', { style: 'margin-top:3px', html: mathTextHtml(q.explanation) }) : null,
           pageNote));
       }
     }
@@ -1077,13 +1087,13 @@ function quizPrintHtml(quiz) {
   quiz.questions.forEach((q, i) => {
     let body = '';
     if (q.type === 'short_answer') body = '<div class="lines"></div><div class="lines"></div><div class="lines"></div>';
-    else body = '<ul class="q-opts">' + q.options.map((o, k) => `<li>${q.type === 'true_false' ? '☐' : letters[k] + ')'} ${esc(o)}</li>`).join('') + '</ul>';
-    parts.push(`<div class="q"><div class="q-text">${i + 1}. ${esc(q.question)}</div>${body}</div>`);
+    else body = '<ul class="q-opts">' + q.options.map((o, k) => `<li>${q.type === 'true_false' ? '☐' : letters[k] + ')'} ${mathTextHtml(o)}</li>`).join('') + '</ul>';
+    parts.push(`<div class="q"><div class="q-text">${i + 1}. ${mathTextHtml(q.question)}</div>${body}</div>`);
   });
   parts.push(`<div class="key"><h2>${esc(t('answerKey'))}</h2>`);
   quiz.questions.forEach((q, i) => {
     const ans = q.type === 'short_answer' ? q.answer : (q.type === 'true_false' ? q.options[q.correct] : `${letters[q.correct]}) ${q.options[q.correct]}`);
-    parts.push(`<div class="item"><b>${i + 1}.</b> ${esc(ans)}${q.explanation ? `<div class="exp">${esc(q.explanation)}${q.page ? ` (${esc(t('seePage', { p: q.page }))})` : ''}</div>` : ''}</div>`);
+    parts.push(`<div class="item"><b>${i + 1}.</b> ${mathTextHtml(ans)}${q.explanation ? `<div class="exp">${mathTextHtml(q.explanation)}${q.page ? ` (${esc(t('seePage', { p: q.page }))})` : ''}</div>` : ''}</div>`);
   });
   parts.push('</div>');
   return parts.join('\n');
@@ -1241,6 +1251,8 @@ async function start() {
     document.fonts.load('16px "Patrick Hand"', 'Aaçğışöü'),
     document.fonts.load('700 24px Caveat', 'Aaçğışöü'),
     document.fonts.load('16px Nunito', 'Aaçğışöü'),
+    document.fonts.load('16px KaTeX_Main', 'x=1'),
+    document.fonts.load('italic 16px KaTeX_Math', 'x'),
   ]).catch(() => {});
   await loadDocs();
   render();

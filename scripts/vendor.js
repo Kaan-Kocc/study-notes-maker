@@ -1,4 +1,4 @@
-// Copies the two browser libraries the window needs into src/renderer/vendor.
+// Copies the browser libraries the window needs into src/renderer/vendor.
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
@@ -6,4 +6,18 @@ const out = path.join(root, 'src', 'renderer', 'vendor');
 fs.mkdirSync(out, { recursive: true });
 fs.copyFileSync(path.join(root, 'node_modules', 'marked', 'lib', 'marked.umd.js'), path.join(out, 'marked.umd.js'));
 fs.copyFileSync(path.join(root, 'node_modules', 'dompurify', 'dist', 'purify.min.js'), path.join(out, 'purify.min.js'));
+// KaTeX draws math formulas (offline, with its own fonts)
+const kx = path.join(root, 'node_modules', 'katex', 'dist');
+const kout = path.join(out, 'katex');
+fs.rmSync(kout, { recursive: true, force: true });
+fs.mkdirSync(path.join(kout, 'fonts'), { recursive: true });
+fs.copyFileSync(path.join(kx, 'katex.min.js'), path.join(kout, 'katex.min.js'));
+fs.copyFileSync(path.join(root, 'node_modules', 'katex', 'LICENSE'), path.join(kout, 'LICENSE'));
+// keep only the woff2 fonts: every Electron version reads them, and they are the smallest
+const css = fs.readFileSync(path.join(kx, 'katex.min.css'), 'utf8')
+  .replace(/src:url\(([^)]+\.woff2)\) format\("woff2"\)(,url\([^)]+\) format\("[^"]+"\))*/g, 'src:url($1) format("woff2")');
+fs.writeFileSync(path.join(kout, 'katex.min.css'), css);
+for (const f of fs.readdirSync(path.join(kx, 'fonts'))) {
+  if (f.endsWith('.woff2')) fs.copyFileSync(path.join(kx, 'fonts', f), path.join(kout, 'fonts', f));
+}
 console.log('vendor files copied');

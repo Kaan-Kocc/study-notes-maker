@@ -398,3 +398,9 @@ input[type=number] { width: 90px; }
 .nb-book:active { cursor: grabbing; }
 .nb-toolbar { width: 100%; max-width: 1240px; margin-bottom: 0; }
 .nb-toolbar .nb-ind { min-width: 130px; }
+
+/* math formulas */
+.katex { font-size: 1.08em; }
+.katex-display { margin: .35em 0; padding: 2px 0; overflow-x: auto; overflow-y: hidden; }
+.q-text .katex-display, .opt .katex-display { margin: .2em 0; }
+.nb-body h2 .katex, .nb-body h3 .katex { font-size: .7em; }

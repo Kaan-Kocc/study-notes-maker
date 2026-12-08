@@ -94,7 +94,7 @@ RULES:
 - Neat and short: bullets, bold key terms, boxes. Never write long paragraphs.
 - Use the boxes (📌, ⚠️, ✏️, 💡) only when the pages really have such content.
 - Use only facts from the given pages. Never invent anything.
-- Keep numbers, names, dates and formulas exactly as written. Put each formula on its own line.
+- Keep numbers, names, dates and formulas exactly as written. Write math in LaTeX: \\( ... \\) inside a sentence, \\[ ... \\] for a formula on its own line.
 - Skip covers, tables of contents, copyright notices, references and indexes.
 - If the pages have nothing to study, write only: _(No study content on these pages.)_
 - Start directly with "## ". No introduction, no closing words.

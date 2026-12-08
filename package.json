@@ -1,6 +1,6 @@
 {
   "name": "study-notes-maker",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "description": "Turns study PDFs into student-style notes and practice tests with a free AI that runs on your computer.",
   "main": "src/main.js",
   "scripts": {
@@ -22,7 +22,8 @@
   },
   "devDependencies": {
     "electron": "^45.6.0",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "katex": "^0.19.1"
   },
   "productName": "Study Notes Maker",
   "private": true,
@@ -63,9 +64,6 @@
         "!node_modules/@reflink/reflink-linux*/**"
       ]
     },
-    "portable": {
-      "artifactName": "StudyNotesMaker-${version}-portable.exe"
-    },
     "mac": {
       "target": [
         {
@@ -99,6 +97,9 @@
       "files": [
         "!node_modules/@node-llama-cpp/{win-*,mac-*}/**"
       ]
+    },
+    "portable": {
+      "artifactName": "StudyNotesMaker-${version}-portable.exe"
     }
   }
 }
