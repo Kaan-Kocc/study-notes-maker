@@ -1,29 +1,43 @@
 # Builds the app for Windows and Mac and publishes a GitHub release
-# every time a version tag (for example v2.3.0) is pushed.
+# whenever the version in package.json changes on main (for example 2.3.0 -> 2.4.0).
+# If that version already has a release, nothing happens.
 name: Release
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['package.json', 'release-notes/**', '.github/workflows/release.yml']
   workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Version tag to release (for example v2.3.0)'
-        required: true
 
 permissions:
   contents: write
 
-env:
-  TAG: ${{ github.event.inputs.tag || github.ref_name }}
-
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      needed: ${{ steps.v.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"; echo "$TAG already released"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"; echo "Releasing $TAG"
+          fi
+
   windows:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -43,11 +57,11 @@ jobs:
           path: StudyNotesMaker-Windows.zip
 
   mac:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -68,12 +82,12 @@ jobs:
           path: StudyNotesMaker-Mac-*.zip
 
   release:
-    needs: [windows, mac]
+    needs: [check, windows, mac]
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
       - uses: actions/download-artifact@v4
         with:
           path: files
@@ -85,6 +99,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
           name: Study Notes Maker ${{ env.TAG }}
           body_path: notes.md
           files: files/*.zip
