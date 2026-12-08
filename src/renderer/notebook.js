@@ -1,4 +1,4 @@
-/* global h, t, mdToHtml, S, NO_CONTENT, renameDoc, $, coverFace, pageExtras */
+/* global h, t, mdToHtml, S, NO_CONTENT, renameDoc, $, coverFace, coverBack, pageExtras */
 'use strict';
 // The notebook: shows the notes as a real notebook with a cover, a contents page and
 // lined pages that turn with buttons, the arrow keys, or by dragging/swiping.
@@ -160,6 +160,10 @@ function nbBuild(meta, notes, pw, ph, mode) {
   const firstContent = 1 + tocCount;
   for (const e of entries) e.index = firstContent + e.page;
   if (!contentPages.length) pages.push({ kind: 'blank' });
+  // the back cover closes the notebook; it must land on a left-hand page in the two-page view,
+  // so an empty lined page goes before it when needed (real notebooks end with one too)
+  if (pages.length % 2 === 0) pages.push({ kind: 'paper' });
+  pages.push({ kind: 'back' });
   return { pages, firstContent };
 }
 
@@ -179,6 +183,7 @@ function nbPageEl(view, i, side) {
     return face;
   }
   const body = h('div', { class: 'nb-body md' });
+  if (p.kind === 'back') return coverBack(meta.id);
   const page = h('div', { class: `nb-page nb-paper nb-${view.mode} ${side || ''}` },
     h('div', { class: 'nb-head' }, h('span', null, meta.name), h('span', null, p.kind === 'toc' ? '' : '')),
     body,
@@ -193,6 +198,8 @@ function nbPageEl(view, i, side) {
     body.append(toc);
   } else if (p.kind === 'content') {
     for (const n of p.nodes) body.append(n.cloneNode(true));
+  } else if (p.kind === 'paper') {
+    // an empty lined page before the back cover
   } else {
     body.append(h('div', { class: 'nb-skip' }, t('emptyNotebook')));
   }
@@ -220,7 +227,8 @@ function nbIndicator() {
   const last = v.pages.length - 1;
   const vis = nbVisible(v.index).filter((x) => x !== null && x <= last);
   if (vis.length === 1 && vis[0] === 0) el.textContent = t('cover');
-  else el.textContent = t('pageOf', { n: vis.length > 1 ? `${vis[0]}–${vis[1]}` : String(vis[0]), total: last });
+  else if (vis.length === 1 && vis[0] === last && v.pages[last].kind === 'back') el.textContent = t('backCover');
+  else el.textContent = t('pageOf', { n: vis.length > 1 ? `${vis[0]}–${vis[1]}` : String(vis[0]), total: last - 1 });
   const prev = $('#nbPrev'); const next = $('#nbNext');
   if (prev) prev.disabled = v.index === 0;
   if (next) next.disabled = nbNorm(v.index + (v.spread ? (v.index === 0 ? 1 : 2) : 1)) === v.index;

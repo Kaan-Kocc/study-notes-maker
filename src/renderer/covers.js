@@ -248,6 +248,19 @@ function coverFace(id, name, opts = {}) {
   return el;
 }
 
+// the back cover: same material as the front, mirrored, with nothing on it
+function coverBack(id) {
+  const st = coverStyle(id);
+  const layers = [h('span', { class: 'cv-tex' })];
+  if (st.kind === 'compo') layers.push(h('span', { class: 'cv-bind' }));
+  if (st.kind === 'leather') layers.push(h('span', { class: 'cv-stitch' }), h('span', { class: 'cv-elastic' }));
+  if (st.kind === 'canvas') layers.push(h('span', { class: 'cv-stitch' }));
+  if (st.kind === 'spiral') layers.push(h('span', { class: 'cv-coil' }));
+  layers.push(h('span', { class: 'cv-wear' }));
+  return h('div', { class: `cv cv-${st.kind} nb-page nb-backcover`, style: `--c:${st.c};--c2:${st.c2};--cink:${st.cink || st.ink};--tc:${st.tapeColor}`, 'aria-label': t('backCover') },
+    h('div', { class: 'cv-flip' }, ...layers));
+}
+
 /* ---------- doodles on notebook pages ---------- */
 function pageExtras(id, i) {
   const r = rng(`page:${id}:${i}`);

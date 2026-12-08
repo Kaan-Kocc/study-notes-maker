@@ -224,3 +224,7 @@
 .add-nb { position: relative; display: grid; place-items: center; width: 140px; height: 186px; border-radius: 4px 12px 12px 4px; border: 2.5px dashed rgba(255, 246, 228, .55); background: rgba(255, 246, 228, .08); transition: transform .28s cubic-bezier(.3, 1.6, .5, 1), background .2s; }
 .add-sticky { display: block; width: 108px; padding: 14px 8px; background: linear-gradient(180deg, #fff3a6, #ffec82); color: #3a3320; font-family: 'Caveat', cursive; font-weight: 700; font-size: 21px; line-height: 1.05; text-align: center; white-space: pre-line; transform: rotate(-4deg); box-shadow: 0 8px 10px -4px rgba(0, 0, 0, .35); }
 .add-card:hover .add-nb, .add-card:focus-visible .add-nb { transform: translateY(-10px); background: rgba(255, 246, 228, .16); border-color: #fff6e4; }
+
+/* the back cover: mirrored so the spine side is on the right, rounded on the outer (left) edge */
+.nb-backcover { border-radius: 14px 4px 4px 14px; box-shadow: var(--nb-shadow); }
+.nb-backcover .cv-flip { position: absolute; inset: 0; transform: scaleX(-1); }
