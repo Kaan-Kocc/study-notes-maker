@@ -224,7 +224,7 @@ input[type=number] { width: 90px; }
     repeating-linear-gradient(180deg, transparent 0, transparent calc(var(--lh) - 1px), var(--rule) calc(var(--lh) - 1px), var(--rule) var(--lh));
   background-position: 0 0, 0 var(--top); background-repeat: no-repeat, repeat; background-size: 100% 100%, 100% calc(100% - var(--top)); }
 .nb-paper::before { content: ''; position: absolute; left: 14px; top: 30px; bottom: 30px; width: 16px; background: radial-gradient(circle at 8px 8px, var(--bg) 5px, rgba(0, 0, 0, .12) 6px, transparent 7px) 0 0 / 16px 56px repeat-y; opacity: .9; }
-.nb-slot.left .nb-paper::before { left: auto; right: 14px; }
+.nb-slot.left .nb-paper::before, .nb-face .nb-paper.left::before { left: auto; right: 14px; }
 .nb-body { position: absolute; top: var(--top); left: 66px; right: 34px; bottom: 44px; overflow: hidden; line-height: var(--lh); font-size: var(--notes-size); }
 .nb-page:not(.nb-measure) .nb-body { overflow-y: auto; }
 .nb-head { position: absolute; top: 20px; left: 66px; right: 34px; display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 800; letter-spacing: .06em; color: var(--ink-3); text-transform: uppercase; }

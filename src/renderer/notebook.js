@@ -288,7 +288,7 @@ function nbPrepare(target) {
   const dir = target > v.index ? 1 : -1;
   const old = nbVisible(v.index).map((x) => (x !== null && x < v.pages.length ? x : null));
   const neu = nbVisible(target).map((x) => (x !== null && x < v.pages.length ? x : null));
-  const face = (i, side) => { const f = h('div', { class: 'nb-face ' + side }); f.append(i === null ? h('div', { class: 'nb-page nb-empty' }) : nbPageEl(v, i, side === 'back' ? (dir > 0 ? 'left' : 'right') : '')); return f; };
+  const face = (i, side) => { const f = h('div', { class: 'nb-face ' + side }); f.append(i === null ? h('div', { class: 'nb-page nb-empty' }) : nbPageEl(v, i, !v.spread ? '' : (side === 'back') === (dir > 0) ? 'left' : 'right')); return f; };
   let leaf; let at;
   if (v.spread) {
     if (dir > 0) {
