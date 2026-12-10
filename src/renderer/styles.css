@@ -93,7 +93,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 #app { display: grid; grid-template-columns: 268px minmax(0, 1fr); grid-template-rows: 62px minmax(0, 1fr); height: 100vh; }
 #topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 0 18px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(10px); z-index: 10; }
 .brand { display: flex; gap: 10px; align-items: center; width: 236px; flex: none; }
-.logo { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 20px; background: linear-gradient(135deg, var(--accent-2), var(--accent)); box-shadow: 0 6px 14px color-mix(in srgb, var(--accent) 35%, transparent), inset 0 2px 0 rgba(255, 255, 255, .35); }
+.logo { width: 38px; height: 38px; border-radius: 10px; display: block; flex: none; box-shadow: 0 6px 14px rgba(59, 50, 184, .30); }
 .brand-name { font-weight: 800; font-size: 15px; letter-spacing: -.01em; }
 .brand-sub { color: var(--ink-3); font-size: 11.5px; }
 .search { flex: 1; max-width: 520px; margin: 0 auto; position: relative; }
