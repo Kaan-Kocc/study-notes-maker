@@ -397,6 +397,10 @@ input[type=number] { width: 90px; }
 .nb-book:active { cursor: grabbing; }
 .nb-toolbar { width: 100%; max-width: 1240px; margin-bottom: 0; }
 .nb-toolbar .nb-ind { min-width: 130px; }
+button.nb-ind { background: none; border: 0; font: inherit; font-weight: 800; padding: 6px 10px; border-radius: 10px; cursor: pointer; color: var(--ink-2); }
+button.nb-ind:hover { background: var(--accent-soft, rgba(124, 92, 255, .12)); color: var(--ink); }
+.nb-ind-edit { display: inline-flex; align-items: center; justify-content: center; gap: 6px; margin: 0; }
+.nb-goto { width: 58px; padding: 4px 6px; border-radius: 8px; border: 2px solid var(--accent); background: var(--bg); color: var(--ink); font: inherit; font-weight: 800; text-align: center; outline: none; }
 
 /* math formulas */
 .katex { font-size: 1.08em; }

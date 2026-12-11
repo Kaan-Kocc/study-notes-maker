@@ -8,7 +8,7 @@
 
 Yapay zeka tamamen senin bilgisayarında çalışır. Hesap, kart ya da API anahtarı yok; PDF'lerin hiçbir yere gönderilmez.
 
-![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-2.3.3-7c5cff)
+![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-2.4.0-7c5cff)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-555)
 ![Electron](https://img.shields.io/badge/Electron-45-47848f?logo=electron&logoColor=white)
 ![Yerel yapay zeka](https://img.shields.io/badge/yapay%20zeka-yerel%20%26%20%C3%BCcretsiz-2ea44f)

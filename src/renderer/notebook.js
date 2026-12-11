@@ -511,7 +511,7 @@ function renderNotebookView(extra) {
   wrap.append(
     h('div', { class: 'toolbar nb-toolbar' },
       h('button', { class: 'btn nb-turn', id: 'nbPrev', title: t('prevPage'), onclick: () => nbTurn(-1) }, '‹'),
-      h('div', { class: 'nb-ind', id: 'nbInd' }, ''),
+      h('button', { class: 'nb-ind', id: 'nbInd', title: t('goToPageHint'), onclick: () => nbAskPage('') }, ''),
       h('button', { class: 'btn nb-turn', id: 'nbNext', title: t('nextPage'), onclick: () => nbTurn(1) }, '›'),
       h('div', { class: 'sep' }),
       h('button', { class: 'btn small', onclick: () => { localStorage.setItem('nbHand', mode === 'hand' ? '0' : '1'); render(); } }, mode === 'hand' ? t('plainText') : t('handwriting')),
@@ -520,6 +520,31 @@ function renderNotebookView(extra) {
     h('div', { class: 'nb-hint' }, t('swipeHint')));
   setTimeout(nbLayout, 0);
   return wrap;
+}
+
+/** Turns the page indicator into a small box where a page number can be typed. */
+function nbAskPage(start) {
+  const v = NB.view; const ind = $('#nbInd');
+  if (!v || !ind || $('#nbGoto')) return;
+  const total = v.pages.length - 2;
+  const input = h('input', { id: 'nbGoto', class: 'nb-goto', type: 'text', inputmode: 'numeric', maxlength: '5', placeholder: '1–' + total, 'aria-label': t('goToPage') });
+  input.value = start;
+  const box = h('form', { class: 'nb-ind nb-ind-edit' }, h('span', null, t('goToPage')), input, h('span', { class: 'nb-goto-total' }, '/ ' + total));
+  let done = false;
+  const close = (go) => {
+    if (done) return; done = true;
+    const n = parseInt(input.value, 10);
+    box.replaceWith(ind);
+    nbIndicator();
+    if (go && n > 0) nbGo(Math.min(n, total), true);
+  };
+  box.addEventListener('submit', (e) => { e.preventDefault(); close(true); });
+  input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, ''); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(false); } });
+  input.addEventListener('blur', () => close(false));
+  ind.replaceWith(box);
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 function nbKey(e) {
@@ -531,5 +556,7 @@ function nbKey(e) {
   if (map[e.key]) { nbTurn(map[e.key]); return true; }
   if (e.key === 'Home') { nbGo(0, true); return true; }
   if (e.key === 'End') { nbGo(NB.view.pages.length - 1, true); return true; }
+  if (/^[0-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { nbAskPage(e.key); return true; }
+  if (e.key.toLowerCase() === 'g' && (e.ctrlKey || e.metaKey)) { nbAskPage(''); return true; }
   return false;
 }
