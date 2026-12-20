@@ -276,13 +276,14 @@ async function runQuiz({ lib, ai, docId, opts, modelId, emit, signal, onSpeed })
   const questions = [];
   // Each request asks for a few questions. A spare round tops up if the model wrote too few.
   const queue = groups.map((g, i) => ({ g, i, extra: false }));
+  let topUps = 0;
   const maxCalls = groups.length + Math.ceil(groups.length / 2) + 1;
   let calls = 0;
   emit('quiz:progress', { docId, done: 0, total: count });
 
   while (queue.length && calls < maxCalls && questions.length < count) {
     if (signal && signal.aborted) throw new JobError('cancelled');
-    const { g } = queue.shift();
+    const { g, i } = queue.shift();
     calls++;
     const want = Math.min(g.count, count - questions.length);
     const maxOut = Math.min(1600, want * QUIZ_OUT_TOKENS_PER_Q * 2 + 200);
@@ -302,8 +303,10 @@ async function runQuiz({ lib, ai, docId, opts, modelId, emit, signal, onSpeed })
     emit('quiz:progress', { docId, done: Math.min(questions.length, count), total: count });
     if (got.length < want) {
       // try another part of the document for the missing questions
-      const other = groups[(groups.indexOf(g) + Math.ceil(groups.length / 2)) % groups.length] || g;
-      queue.push({ g: { ...other, count: want - got.length }, extra: true });
+      // (each top-up moves on to a different part, so one weak part is not asked again and again)
+      topUps++;
+      const j = (i + Math.ceil(groups.length / 2) + topUps - 1) % groups.length;
+      queue.push({ g: { ...groups[j], count: want - got.length }, i: j, extra: true });
     }
   }
   if (questions.length === 0) throw new JobError('no_questions');

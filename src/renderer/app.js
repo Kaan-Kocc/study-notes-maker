@@ -961,7 +961,16 @@ async function deleteQuiz(q) {
   await refreshDoc();
 }
 
-const saveQuizSoon = debounce((docId, quiz) => { api.quiz.save(docId, { id: quiz.id, answers: quiz.answers, submitted: quiz.submitted, score: quiz.score }); }, 400);
+// one timer per test, so answers in one test are not lost when another test is opened quickly
+const quizSaveTimers = new Map();
+function saveQuizSoon(docId, quiz) {
+  const key = docId + '/' + quiz.id;
+  clearTimeout(quizSaveTimers.get(key));
+  quizSaveTimers.set(key, setTimeout(() => {
+    quizSaveTimers.delete(key);
+    api.quiz.save(docId, { id: quiz.id, answers: quiz.answers, submitted: quiz.submitted, score: quiz.score });
+  }, 400));
+}
 
 function scoreOf(quiz) {
   let right = 0; let total = 0; let unmarked = 0;
@@ -1150,10 +1159,9 @@ function onEvent(channel, p) {
     return;
   }
   if (!S.doc || p.docId !== S.currentId) {
-    if (channel === 'job' && !p.running && p.kind === 'notes') {
-      const d = S.docs.find((x) => x.id === p.docId);
-      if (d) toast(t('notesFinished', { name: d.name }), 'good');
-    }
+    if (channel === 'job' && !p.running && p.kind === 'notes') notesEndedElsewhere(p.docId);
+    // the shelf shows which notebook is being written: bring it up to date
+    if (channel === 'job' && !S.doc && $('#shelf') && !$('#modalRoot').children.length) render();
     return;
   }
   if (channel === 'job') {
@@ -1197,6 +1205,15 @@ function onEvent(channel, p) {
     S.quizProgress = { done: p.done, total: p.total };
     if (S.tab === 'test' && !S.openQuizId) render();
   }
+}
+
+// Notes for a notebook that is not open right now have stopped: only say "ready" when they really are.
+async function notesEndedElsewhere(docId) {
+  const r = await call(api.library.get(docId), { quiet: true });
+  if (r.failed || !r.value || !r.value.notes) return; // removed meanwhile
+  const name = r.value.meta.name;
+  if (r.value.notes.status === 'done') toast(t('notesFinished', { name }), 'good');
+  else if (r.value.notes.error !== 'stopped') toast(t('notesUnfinished', { name }), 'bad');
 }
 
 // ---------- drag and drop ----------

@@ -24,12 +24,14 @@ class PdfWorker {
       else p.resolve(msg);
     });
     const failAll = (err) => {
+      // a crashed worker's late 'exit' must not cancel the work of the new worker that replaced it
+      if (this.worker !== w) return;
       for (const p of this.pending.values()) p.reject(err);
       this.pending.clear();
       this.worker = null;
     };
     w.on('error', (err) => failAll(Object.assign(new Error('Reading the PDF failed: ' + err.message), { code: 'failed' })));
-    w.on('exit', (code) => { if (code !== 0) failAll(Object.assign(new Error('Reading the PDF stopped unexpectedly.'), { code: 'failed' })); else this.worker = null; });
+    w.on('exit', (code) => { if (code !== 0) failAll(Object.assign(new Error('Reading the PDF stopped unexpectedly.'), { code: 'failed' })); else if (this.worker === w) this.worker = null; });
     this.worker = w;
     return w;
   }
@@ -57,6 +59,8 @@ class PdfWorker {
 
   stop() {
     if (this.worker) { this.worker.terminate(); this.worker = null; }
+    for (const p of this.pending.values()) p.reject(Object.assign(new Error('Reading the PDF was stopped.'), { code: 'failed' }));
+    this.pending.clear();
   }
 }
 

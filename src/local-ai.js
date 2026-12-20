@@ -149,24 +149,34 @@ class LocalAI {
     }
     const append = res.status === 206 && start > 0;
     const out = fs.createWriteStream(part, { flags: append ? 'a' : 'w' });
+    // the file can fail to write (disk full, file locked by an antivirus …): stop and say so
+    // instead of crashing, hanging, or blaming the internet connection
+    let writeErr = null;
+    const failed = new Promise((_r, j) => out.on('error', (err) => {
+      writeErr = err;
+      j(new DownloadError(err.code === 'ENOSPC' ? 'not enough disk space' : 'could not save the file: ' + err.message, err.code === 'ENOSPC' ? 'disk' : 'write'));
+    }));
+    failed.catch(() => {});
     state.done = append ? start : 0;
     let lastEmit = 0;
+    const reader = res.body.getReader();
     try {
-      const reader = res.body.getReader();
       for (;;) {
-        const { done, value } = await reader.read();
+        const { done, value } = await Promise.race([reader.read(), failed]);
         if (done) break;
-        if (!out.write(Buffer.from(value))) await new Promise((r) => out.once('drain', r));
+        if (!out.write(Buffer.from(value))) await Promise.race([new Promise((r) => out.once('drain', r)), failed]);
         state.done += value.length;
         const now = Date.now();
         if (onProgress && now - lastEmit > 300) { lastEmit = now; onProgress(state.done, m.bytes); }
       }
     } catch (e) {
-      await new Promise((r) => out.end(r));
+      reader.cancel().catch(() => {});
+      if (!writeErr) await new Promise((r) => out.end(r)); else out.destroy();
       if (signal.aborted) throw e;
+      if (e instanceof DownloadError) throw e;
       throw new DownloadError('network', 'network');
     }
-    await new Promise((r, j) => out.end((err) => (err ? j(err) : r())));
+    await Promise.race([new Promise((r) => out.end(r)), failed]);
     if (onProgress) onProgress(state.done, m.bytes);
     const size = (await fsp.stat(part)).size;
     if (size < m.bytes) throw new DownloadError('network', 'network');
@@ -209,7 +219,14 @@ class LocalAI {
           model = await this.llama.loadModel({ modelPath: this.modelPath(id) });
         } else throw e;
       }
-      const context = await model.createContext({ contextSize: { min: 4096, max: 8192 }, sequences: 1 });
+      let context;
+      try {
+        context = await model.createContext({ contextSize: { min: 4096, max: 8192 }, sequences: 1 });
+      } catch (e) {
+        // not enough memory for the context: free the model again, or the next try fails too
+        try { await model.dispose(); } catch { /* ignore */ }
+        throw e;
+      }
       this.model = model;
       this.context = context;
       this.sequence = context.getSequence();

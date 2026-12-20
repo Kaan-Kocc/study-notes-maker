@@ -289,6 +289,20 @@ test('practice test tops up when the model writes too few or broken questions', 
   assert.equal(quiz.questions.length, 4);
 });
 
+test('practice test top-ups ask different parts of the document', async () => {
+  const { lib, meta } = await setupLib('big_textbook.pdf');
+  const firstPage = (u) => parseInt((u.match(/--- Page (\d+) ---/) || [0, 0])[1], 10);
+  const ai = fakeAI({
+    // the model only ever manages one good question per request
+    questions: (n) => [{ type: 'multiple_choice', question: `Only question number ${n}?`, options: ['cells', 'atoms', 'stars'], correct_option_index: 0, answer: '', explanation: '', page: null }],
+  });
+  const quiz = await runQuiz({ lib, ai, docId: meta.id, opts: { from: 1, to: 300, count: 12, types: ['multiple_choice'] }, modelId: 'x', emit: () => {}, signal: new AbortController().signal });
+  assert.ok(quiz.questions.length >= 4);
+  const groups = 4; // 12 questions, 3 per request
+  const topUpParts = new Set(ai.calls.slice(groups).map((c) => firstPage(c.user)));
+  assert.ok(topUpParts.size >= 2, 'top-ups came from ' + [...topUpParts].join(','));
+});
+
 test('Turkish PDF text survives extraction', async () => {
   const { lib, meta } = await setupLib('turkish.pdf');
   const pages = await lib.pages(meta.id);
@@ -347,6 +361,24 @@ test('model download: resumes after a cut, checks the checksum, can be cancelled
     assert.equal(await ai.isDownloaded('testdl'), false);
   } finally {
     delete CATALOG.testdl; delete CATALOG.testbad; delete CATALOG.testslow;
+    server.close();
+  }
+});
+
+test('model download: a file that cannot be written fails clearly instead of hanging', async () => {
+  const data = crypto.randomBytes(256 * 1024);
+  const server = http.createServer((req, res) => { res.writeHead(200, { 'content-length': data.length }); res.end(data); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  CATALOG.testro = { id: 'testro', file: 'testro.gguf', url: `http://127.0.0.1:${server.address().port}/m.gguf`, bytes: data.length, sha256: '0'.repeat(64), minRamGB: 1, speed: SPEED };
+  try {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-models-'));
+    fs.mkdirSync(path.join(dir, 'testro.gguf.part')); // a folder where the file should go: writing fails
+    const ai = new LocalAI(dir, fetch);
+    const started = Date.now();
+    await assert.rejects(ai.download('testro'), (e) => e.code === 'write');
+    assert.ok(Date.now() - started < 5000, 'no network retries for a disk problem');
+  } finally {
+    delete CATALOG.testro;
     server.close();
   }
 });
