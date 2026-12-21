@@ -386,6 +386,16 @@ async function pickFiles() {
   if (!r.failed && r.value.length) addFiles(r.value);
 }
 
+// Answers live in the window first and reach the disk a moment later. When a document is
+// read again from the disk, keep the tests that are already open here, so answers given in
+// the last moment are not replaced by an older copy.
+function keepLiveQuizzes(fresh) {
+  if (!S.doc || !fresh || S.doc.meta.id !== fresh.meta.id) return fresh;
+  const live = new Map(S.doc.quizzes.map((q) => [q.id, q]));
+  fresh.quizzes = fresh.quizzes.map((q) => live.get(q.id) || q);
+  return fresh;
+}
+
 async function openDoc(id, { keepTab = false } = {}) {
   const r = await call(api.library.get(id));
   if (r.failed) return;
@@ -395,7 +405,7 @@ async function openDoc(id, { keepTab = false } = {}) {
     if (!keepTab) S.tab = 'notes';
   }
   S.currentId = id;
-  S.doc = r.value;
+  S.doc = keepLiveQuizzes(r.value);
   render();
   $('#main').scrollTop = 0;
 }
@@ -408,8 +418,9 @@ function openLibrary() {
 
 async function refreshDoc() {
   if (!S.currentId) return;
-  const r = await call(api.library.get(S.currentId), { quiet: true });
-  if (!r.failed && r.value) { S.doc = r.value; render(); }
+  const id = S.currentId;
+  const r = await call(api.library.get(id), { quiet: true });
+  if (!r.failed && r.value && S.currentId === id) { S.doc = keepLiveQuizzes(r.value); render(); }
 }
 
 // ---------- rendering ----------
@@ -449,12 +460,23 @@ function render() {
   renderAiWidget();
   const main = $('#main');
   const scroll = main.scrollTop;
+  // someone typing an answer must not lose the cursor when the page is drawn again
+  const act = document.activeElement;
+  const typing = act && act.dataset && act.dataset.answer && main.contains(act)
+    ? { key: act.dataset.answer, start: act.selectionStart, end: act.selectionEnd } : null;
   main.innerHTML = '';
   if (!aiReady() && !S.docs.length && !S.adding.length) main.append(renderWelcome());
   else if (!S.doc && !S.docs.length) main.append(renderEmpty());
   else if (!S.doc) main.append(renderLibrary());
   else main.append(renderDoc());
   main.scrollTop = scroll;
+  if (typing) {
+    const el = main.querySelector(`[data-answer="${CSS.escape(typing.key)}"]`);
+    if (el && !el.disabled) {
+      el.focus({ preventScroll: true });
+      try { el.setSelectionRange(typing.start, typing.end); } catch { /* ignore */ }
+    }
+  }
 }
 
 function renderSidebar() {
@@ -721,7 +743,7 @@ function renderNotesStatus(notes, running) {
     return h('div', { class: 'banner info', id: 'notesStatus' },
       h('div', { class: 'b-text' },
         h('div', null, h('b', null, label)),
-        h('div', { class: 'small muted' }, left ? t('timeLeft', { time: fmtTime(left) }) + ' ' : '', t('keepReading')),
+        h('div', { class: 'small muted' }, left ? (left < 60 ? t('timeLeftShort') : t('timeLeft', { time: fmtTime(left) })) + ' ' : '', t('keepReading')),
         h('div', { class: 'progress' + (S.aiLoading ? ' indeterminate' : '') }, h('div', { style: `width:${Math.max(4, pct)}%` }))),
       h('button', { class: 'btn small', onclick: () => api.notes.cancel(S.currentId) }, t('stop')));
   }
@@ -935,7 +957,7 @@ async function createQuiz() {
   render();
   const r = await call(api.quiz.create(docId, { ...f }), { quiet: true });
   if (S.currentId !== docId) {
-    if (r.failed) toast(r.error, 'bad'); else toast(t('testReady'), 'good');
+    if (r.failed) { if (r.code !== 'cancelled') toast(r.error, 'bad'); } else toast(t('testReady'), 'good');
     return;
   }
   S.quizProgress = null;
@@ -1020,7 +1042,7 @@ function renderQuiz(quiz) {
     box.append(h('div', { class: 'q-head' }, h('div', { class: 'q-num' }, i + 1), h('div', { class: 'q-text', html: mathTextHtml(q.question) }), h('div', { class: 'q-type' }, typeName(q.type))));
     const pageNote = q.page ? h('div', { class: 'small muted', style: 'margin-top:4px' }, t('seePage', { p: q.page })) : null;
     if (q.type === 'short_answer') {
-      const ta = h('textarea', { placeholder: t('typeAnswer'), disabled: quiz.submitted });
+      const ta = h('textarea', { placeholder: t('typeAnswer'), disabled: quiz.submitted, 'data-answer': quiz.id + '/' + i });
       ta.value = a.text || '';
       ta.addEventListener('input', () => { quiz.answers[i] = { ...(quiz.answers[i] || {}), text: ta.value }; saveQuizSoon(docId, quiz); });
       box.append(ta);

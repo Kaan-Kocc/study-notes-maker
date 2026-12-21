@@ -92,10 +92,14 @@ class Library {
 
   async remove(id) {
     this.pagesCache.delete(id);
-    await fsp.rm(this.dir(id), { recursive: true, force: true });
+    await fsp.rm(this.dir(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
-  async notes(id) { return readJson(path.join(this.dir(id), 'notes.json'), null); }
+  async notes(id) {
+    const n = await readJson(path.join(this.dir(id), 'notes.json'), null);
+    // a damaged notes file must not break the whole library
+    return n && typeof n === 'object' && Array.isArray(n.sections) && n.settings ? n : null;
+  }
   async saveNotes(id, notes) { await writeJsonAtomic(path.join(this.dir(id), 'notes.json'), notes); }
   async deleteNotes(id) { await fsp.rm(path.join(this.dir(id), 'notes.json'), { force: true }); }
 
@@ -107,7 +111,7 @@ class Library {
     for (const f of files) {
       if (!f.endsWith('.json')) continue;
       const q = await readJson(path.join(this.quizDir(id), f), null);
-      if (q) out.push(q);
+      if (q && typeof q === 'object' && Array.isArray(q.questions) && q.settings) out.push(q);
     }
     out.sort((a, b) => b.createdAt - a.createdAt);
     return out;
@@ -134,14 +138,16 @@ class Settings {
   }
   async load() {
     if (!this.data) this.data = await readJson(this.file, {});
+    // a damaged settings file (for example "null") must not stop the app from opening
+    if (!this.data || typeof this.data !== 'object' || Array.isArray(this.data)) this.data = {};
     return this.data;
   }
   async get() {
     const d = await this.load();
     return {
-      model: d.model || '',
-      language: d.language || 'auto',
-      uiLang: d.uiLang || '',
+      model: typeof d.model === 'string' ? d.model : '',
+      language: typeof d.language === 'string' && d.language ? d.language : 'auto',
+      uiLang: typeof d.uiLang === 'string' ? d.uiLang : '',
       speed: d.speed && typeof d.speed === 'object' ? d.speed : {},
     };
   }

@@ -383,6 +383,67 @@ test('model download: a file that cannot be written fails clearly instead of han
   }
 });
 
+test('model download: a connection that goes silent is dropped and the download goes on', async () => {
+  const data = crypto.randomBytes(512 * 1024);
+  const sha = crypto.createHash('sha256').update(data).digest('hex');
+  let requests = 0;
+  const server = http.createServer((req, res) => {
+    requests++;
+    const m = /bytes=(\d+)-/.exec(req.headers.range || '');
+    const start = m ? parseInt(m[1], 10) : 0;
+    if (requests === 1) { res.writeHead(200, { 'content-length': data.length }); res.write(data.subarray(0, 50000)); return; } // then silence
+    res.writeHead(start ? 206 : 200, { 'content-length': data.length - start }); res.end(data.subarray(start));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  CATALOG.teststall = { id: 'teststall', file: 'teststall.gguf', url: `http://127.0.0.1:${server.address().port}/m.gguf`, bytes: data.length, sha256: sha, minRamGB: 1, speed: SPEED };
+  try {
+    const ai = new LocalAI(fs.mkdtempSync(path.join(os.tmpdir(), 'sn-models-')), fetch);
+    ai.stallMs = 800;
+    await ai.download('teststall');
+    assert.ok(await ai.isDownloaded('teststall'));
+    assert.equal(requests, 2);
+  } finally {
+    delete CATALOG.teststall;
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('model download: cancel works at once, also while waiting to try again', async () => {
+  const server = http.createServer((req) => req.socket.destroy()); // the internet is down
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  CATALOG.testdown = { id: 'testdown', file: 'testdown.gguf', url: `http://127.0.0.1:${server.address().port}/m.gguf`, bytes: 1000, sha256: '0'.repeat(64), minRamGB: 1, speed: SPEED };
+  try {
+    const ai = new LocalAI(fs.mkdtempSync(path.join(os.tmpdir(), 'sn-models-')), fetch);
+    const p = ai.download('testdown');
+    await new Promise((r) => setTimeout(r, 2500)); // now in the 2nd or 3rd wait between tries
+    const t0 = Date.now();
+    ai.cancelDownload('testdown');
+    await assert.rejects(p, (e) => e.code === 'cancelled');
+    assert.ok(Date.now() - t0 < 500, 'cancel took ' + (Date.now() - t0) + ' ms');
+  } finally {
+    delete CATALOG.testdown;
+    server.close();
+  }
+});
+
+test('damaged settings, notes and test files do not break the app', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sn-bad-'));
+  for (const bad of ['null', '[]', '"x"', '{"model":3,"language":null}']) {
+    fs.writeFileSync(path.join(dir, 'settings.json'), bad);
+    const s = await new Settings(path.join(dir, 'settings.json')).get();
+    assert.equal(typeof s.model, 'string');
+    assert.equal(s.language, 'auto');
+  }
+  const { lib, meta } = await setupLib('small_textbook.pdf');
+  fs.writeFileSync(path.join(lib.dir(meta.id), 'notes.json'), '{}');
+  assert.equal(await lib.notes(meta.id), null);
+  fs.mkdirSync(lib.quizDir(meta.id), { recursive: true });
+  fs.writeFileSync(path.join(lib.quizDir(meta.id), 'abc.json'), 'null');
+  fs.writeFileSync(path.join(lib.quizDir(meta.id), 'abd.json'), '{"id":"abd"}');
+  assert.deepEqual(await lib.quizzes(meta.id), []);
+});
+
 test('math formulas are found and drawn, prices are left alone', () => {
   const vm = require('node:vm');
   const ctx = { katex: require('katex') };

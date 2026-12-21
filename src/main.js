@@ -18,7 +18,7 @@ let lib = null;
 let settings = null;
 let ai = null;
 const pdfWorker = new PdfWorker();
-let currentJob = null; // { docId, kind, ctrl } - the AI does one job at a time
+let currentJob = null; // { docId, kind, ctrl, ended } - the AI does one job at a time
 
 // If something goes wrong while starting, write it down and tell the user instead of
 // silently doing nothing.
@@ -155,11 +155,14 @@ async function prepareAI() {
 function startJob(docId, kind) {
   if (currentJob) throw new JobError('busy', JSON.stringify({ docId: currentJob.docId, kind: currentJob.kind }));
   const ctrl = new AbortController();
-  currentJob = { docId, kind, ctrl };
+  let markEnded;
+  const ended = new Promise((r) => { markEnded = r; });
+  currentJob = { docId, kind, ctrl, ended, markEnded };
   send('job', { docId, kind, running: true });
   return ctrl;
 }
 function endJob(docId, kind) {
+  if (currentJob) currentJob.markEnded();
   currentJob = null;
   send('job', { docId, kind, running: false });
 }
@@ -181,7 +184,8 @@ function registerIpc() {
       send('ai:download', { id: modelId, finished: true });
       return true;
     } catch (e) {
-      send('ai:download', { id: modelId, failed: true, code: e.code || 'error' });
+      // "already downloading" is not a failure: the download that is running carries on
+      if (e.code !== 'busy') send('ai:download', { id: modelId, failed: true, code: e.code || 'error' });
       throw e;
     }
   });
@@ -224,7 +228,13 @@ function registerIpc() {
   handle('library:get', (id) => docState(id));
   handle('library:rename', (id, name) => lib.rename(id, name));
   handle('library:remove', async (id) => {
-    if (currentJob && currentJob.docId === id) currentJob.ctrl.abort();
+    if (currentJob && currentJob.docId === id) {
+      // stop the AI and let it finish saving first; otherwise its last save can land in the
+      // folder while it is being deleted and leave the copied PDF behind on the disk
+      const job = currentJob;
+      job.ctrl.abort();
+      await Promise.race([job.ended, new Promise((r) => setTimeout(r, 15000))]);
+    }
     await lib.remove(id);
     return true;
   });

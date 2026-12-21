@@ -58,6 +58,8 @@ class LocalAI {
     this.mod = null;
     this.loading = null;
     this.downloads = new Map(); // id -> { done, total, controller }
+    // a connection that sends nothing for this long is dropped and the download goes on with a new one
+    this.stallMs = 60000;
   }
 
   catalog() { return CATALOG; }
@@ -113,7 +115,12 @@ class LocalAI {
           if (controller.signal.aborted) throw new DownloadError('cancelled', 'cancelled');
           if (e instanceof DownloadError && e.code !== 'network') throw e;
           if (++attempt >= 6) throw new DownloadError('network', 'network');
-          await new Promise((r) => setTimeout(r, 2000 * attempt));
+          // wait a little before the next try, but stop at once when the download is cancelled
+          await new Promise((r) => {
+            const tm = setTimeout(r, 2000 * attempt);
+            controller.signal.addEventListener('abort', () => { clearTimeout(tm); r(); }, { once: true });
+          });
+          if (controller.signal.aborted) throw new DownloadError('cancelled', 'cancelled');
         }
       }
       // verify
@@ -132,7 +139,31 @@ class LocalAI {
     }
   }
 
-  async downloadOnce(m, part, state, onProgress, signal) {
+  async downloadOnce(m, part, state, onProgress, outerSignal) {
+    // this try has its own stop switch: the user's cancel, or a connection that went silent
+    const attemptCtrl = new AbortController();
+    const stopAttempt = () => attemptCtrl.abort();
+    if (outerSignal.aborted) attemptCtrl.abort();
+    else outerSignal.addEventListener('abort', stopAttempt, { once: true });
+    let stalled = false;
+    let watchdog = null;
+    const feed = () => {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => { stalled = true; attemptCtrl.abort(); }, this.stallMs);
+    };
+    feed();
+    try {
+      return await this.downloadAttempt(m, part, state, onProgress, attemptCtrl.signal, outerSignal, feed);
+    } catch (e) {
+      if (stalled && !outerSignal.aborted) throw new DownloadError('network', 'network');
+      throw e;
+    } finally {
+      clearTimeout(watchdog);
+      outerSignal.removeEventListener('abort', stopAttempt);
+    }
+  }
+
+  async downloadAttempt(m, part, state, onProgress, signal, outerSignal, feed) {
     const have = (await fsp.stat(part).catch(() => ({ size: 0 }))).size;
     if (have > m.bytes) await fsp.rm(part, { force: true });
     const start = have > m.bytes ? 0 : have;
@@ -141,9 +172,10 @@ class LocalAI {
     try {
       res = await this.fetch(m.url, { headers: start ? { Range: `bytes=${start}-` } : {}, signal, redirect: 'follow' });
     } catch (e) {
-      if (signal.aborted) throw e;
+      if (outerSignal.aborted) throw e;
       throw new DownloadError('network', 'network');
     }
+    feed();
     if (!(res.status === 200 || res.status === 206)) {
       throw new DownloadError(res.status >= 500 ? 'network' : `server answered ${res.status}`, res.status >= 500 ? 'network' : 'http');
     }
@@ -164,6 +196,7 @@ class LocalAI {
       for (;;) {
         const { done, value } = await Promise.race([reader.read(), failed]);
         if (done) break;
+        feed();
         if (!out.write(Buffer.from(value))) await Promise.race([new Promise((r) => out.once('drain', r)), failed]);
         state.done += value.length;
         const now = Date.now();
@@ -172,7 +205,7 @@ class LocalAI {
     } catch (e) {
       reader.cancel().catch(() => {});
       if (!writeErr) await new Promise((r) => out.end(r)); else out.destroy();
-      if (signal.aborted) throw e;
+      if (outerSignal.aborted) throw e;
       if (e instanceof DownloadError) throw e;
       throw new DownloadError('network', 'network');
     }

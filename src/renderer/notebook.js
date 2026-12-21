@@ -111,23 +111,29 @@ function nbPaginate(blocks, pw, ph, mode) {
   const m = measurePage(pw, ph, mode);
   const pages = [];
   let cur = [];
-  const finish = () => { pages.push(cur); cur = []; m.body.innerHTML = ''; };
-  const queue = blocks.slice();
+  // which block (counted in reading order) each page starts with, to find a place again after a new layout
+  let curStart = -1;
+  const finish = () => { cur.start = curStart; pages.push(cur); cur = []; curStart = -1; m.body.innerHTML = ''; };
+  const queue = blocks.map((el, i) => ({ el, i }));
   while (queue.length) {
-    const el = queue.shift();
+    const item = queue.shift();
+    const el = item.el;
     m.body.append(el); cur.push(el);
+    if (curStart < 0) curStart = item.i;
     if (!m.over()) continue;
     m.body.removeChild(el); cur.pop();
+    if (!cur.length) curStart = -1;
     const sp = splitBlock(el, m.body, m.over);
-    if (sp) { cur.push(sp.placed); queue.unshift(sp.rest); finish(); continue; }
-    if (!cur.length) { m.body.append(el); cur.push(el); finish(); continue; } // taller than a page: the page scrolls
+    if (sp) { if (curStart < 0) curStart = item.i; cur.push(sp.placed); queue.unshift({ el: sp.rest, i: item.i }); finish(); continue; }
+    if (!cur.length) { m.body.append(el); cur.push(el); curStart = item.i; finish(); continue; } // taller than a page: the page scrolls
     // do not leave a heading alone at the bottom of a page
     const moved = [];
     while (cur.length > 1 && isHead(cur[cur.length - 1])) moved.unshift(cur.pop());
+    const firstMoved = moved.length ? item.i - moved.length : item.i;
     finish();
-    queue.unshift(...moved, el);
+    queue.unshift(...moved.map((e, k) => ({ el: e, i: firstMoved + k })), item);
   }
-  if (cur.length) pages.push(cur);
+  if (cur.length) finish();
   m.page.remove();
   return pages;
 }
@@ -156,7 +162,7 @@ function nbBuild(meta, notes, pw, ph, mode) {
   const tocCount = entries.length ? tocPages.length : 0;
   const pages = [{ kind: 'cover' }];
   if (tocCount) tocPages.forEach((list, i) => pages.push({ kind: 'toc', entries: list, first: i === 0 }));
-  contentPages.forEach((nodes) => pages.push({ kind: 'content', nodes }));
+  contentPages.forEach((nodes) => pages.push({ kind: 'content', nodes, start: nodes.start }));
   const firstContent = 1 + tocCount;
   for (const e of entries) e.index = firstContent + e.page;
   if (!contentPages.length) pages.push({ kind: 'blank' });
@@ -487,9 +493,26 @@ function nbLayout() {
   const key = [S.currentId, sig, pw, ph, mode, getComputedStyle(document.documentElement).getPropertyValue('--notes-size'), S.lang, S.doc.meta.name].join('#');
   if (!NB.view || NB.lastKey !== key) {
     const built = nbBuild(S.doc.meta, notes, pw, ph, mode);
-    const keep = NB.view && NB.view.docId === S.currentId ? NB.view.index : (S.nbPos[S.currentId] || 0);
-    NB.view = { docId: S.currentId, pages: built.pages, firstContent: built.firstContent, pw, ph, spread, mode, index: 0 };
+    let keep = S.nbPos[S.currentId] || 0;
+    const old = NB.view && NB.view.docId === S.currentId ? NB.view : null;
+    if (old) {
+      keep = old.index;
+      // the same notes were laid out again (bigger letters, another window size …): stay at the
+      // same place in the notes instead of the same page number, which now holds other notes
+      const was = old.pages[old.index];
+      if (old.sig === sig && was && was.kind === 'content' && was.start >= 0) {
+        let k = built.firstContent;
+        for (let j = built.firstContent; j < built.pages.length; j++) {
+          const p = built.pages[j];
+          if (p.kind !== 'content') break;
+          if (p.start <= was.start) k = j; else break;
+        }
+        keep = k;
+      } else if (old.sig === sig && was && was.kind === 'back') keep = built.pages.length - 1;
+    }
+    NB.view = { docId: S.currentId, sig, pages: built.pages, firstContent: built.firstContent, pw, ph, spread, mode, index: 0 };
     NB.view.index = nbNorm(keep);
+    S.nbPos[S.currentId] = NB.view.index;
     NB.lastKey = key;
   } else {
     NB.view.spread = spread;
