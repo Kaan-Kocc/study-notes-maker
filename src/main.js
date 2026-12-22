@@ -81,7 +81,7 @@ function buildMenu() {
 function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 900, minHeight: 600,
-    title: 'Study Notes Maker', backgroundColor: '#f6f4ef', show: false,
+    title: 'Study Notes Maker', backgroundColor: '#1d5c4d', show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   win.once('ready-to-show', () => { if (win && !win.isDestroyed()) win.show(); });

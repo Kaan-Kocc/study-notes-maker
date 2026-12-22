@@ -1,4 +1,4 @@
-/* global marked, DOMPurify, api, I18N, stripEmoji, mathProtect, mathRestore, mathTextHtml */
+/* global icon, iconText, plainText, marked, DOMPurify, api, I18N, stripEmoji, mathProtect, mathRestore, mathTextHtml */
 'use strict';
 
 // `api` is provided by preload.js (window.api), `I18N` by i18n.js
@@ -87,7 +87,8 @@ function h(tag, attrs, ...children) {
   }
   for (const c of children.flat(Infinity)) {
     if (c === null || c === undefined || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    if (c instanceof Node) el.append(c);
+    else el.append(...iconText(String(c)));
   }
   return el;
 }
@@ -253,9 +254,9 @@ function renderAiWidget() {
     box.append(h('div', { class: 'ai-line' }, h('span', { class: 'dot' }), t('aiDownloading', { p })),
       h('div', { class: 'progress' }, h('div', { style: `width:${Math.max(2, p)}%` })));
   } else if (aiReady()) {
-    box.append(h('div', { class: 'ai-line ok' }, '🟢 ', t('aiReady')));
+    box.append(h('div', { class: 'ai-line ok' }, icon('led'), t('aiReady')));
   } else {
-    box.append(h('div', { class: 'ai-line warn' }, '⚪ ', t('aiNotInstalled'),
+    box.append(h('div', { class: 'ai-line warn' }, icon('led'), t('aiNotInstalled'),
       h('button', { class: 'btn small primary', style: 'margin-left:auto', onclick: () => startDownload(id) }, t('install'))));
   }
 }
@@ -427,9 +428,11 @@ async function refreshDoc() {
 function applyStaticTexts() {
   document.documentElement.lang = S.lang;
   $('.brand-sub').textContent = t('brandSub');
-  $('#addBtn').textContent = t('addPdf');
+  $('#addBtn').replaceChildren(...iconText(t('addPdf')));
   $('.side-label').textContent = t('myDocs');
   $('#settingsBtn').title = t('settingsTitle');
+  $('#settingsBtn').replaceChildren(icon('gear'));
+  $('.s-ico').replaceChildren(icon('search'));
   $('#searchInput').placeholder = t('search');
   $('#searchKbd').textContent = navigator.platform && /Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
   $('#dropOverlay > div').textContent = t('dropOverlay');
@@ -440,7 +443,7 @@ function applyStaticTexts() {
 function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
 function applyThemeButton() {
   const b = $('#themeBtn');
-  b.textContent = isDark() ? '☀️' : '🌙';
+  b.replaceChildren(icon(isDark() ? 'sun' : 'moon'));
   b.title = isDark() ? t('themeLight') : t('themeDark');
 }
 function toggleTheme() {
@@ -485,7 +488,7 @@ function renderSidebar() {
   const lib = $('#libBtn');
   lib.className = 'nav-item' + (!S.doc ? ' active' : '');
   lib.innerHTML = '';
-  lib.append(t('library'), h('span', { class: 'count' }, S.docs.length));
+  lib.append(...iconText(t('library')), h('span', { class: 'count' }, S.docs.length));
   for (const a of S.adding) {
     list.append(h('div', { class: 'doc-item adding' },
       h('div', { class: 't' }, a.name),
@@ -507,7 +510,7 @@ function renderWelcome() {
   const size = fmtGB(S.ai.models[id].bytes);
   return h('div', { class: 'page' },
     h('div', { class: 'hero' },
-      h('div', { class: 'big-emoji' }, '📚✨'),
+      h('div', { class: 'big-emoji' }, icon('shelf')),
       h('h1', null, t('welcomeTitle')),
       h('p', null, t('welcomeText'))),
     h('ol', { class: 'steps' },
@@ -533,11 +536,11 @@ function renderEmpty() {
   return h('div', { class: 'page' },
     aiBanner(),
     h('div', { class: 'hero' },
-      h('div', { class: 'big-emoji' }, '📄'),
+      h('div', { class: 'big-emoji' }, icon('pdf')),
       h('h1', null, S.docs.length ? t('chooseTitle') : t('emptyTitle')),
       h('p', null, S.docs.length ? t('chooseText') : t('emptyText'))),
     h('div', { class: 'dropzone', onclick: pickFiles },
-      h('div', { style: 'font-size:34px' }, '⬇️'),
+      h('div', { style: 'font-size:34px' }, icon('down')),
       h('div', { style: 'font-size:17px;font-weight:700;margin-top:6px' }, t('dropHere')),
       h('div', { class: 'muted', style: 'margin-top:4px' }, t('dropMany'))));
 }
@@ -583,7 +586,7 @@ function fillShelf(grid) {
     else items.push({ kind: 'spine', el: spineEl(d, pills, open), w: bookSize(d).w + 3 });
   });
   if (!S.search.trim()) {
-    items.push({ kind: 'add', w: 150, el: h('button', { class: 'book-card add-card bk', title: t('addPdf'), onclick: pickFiles },
+    items.push({ kind: 'add', w: 150, el: h('button', { class: 'book-card add-card bk', title: plainText(t('addPdf')), onclick: pickFiles },
       h('span', { class: 'add-nb' }, h('span', { class: 'add-sticky' }, t('newNotebook')))) });
   }
   if (S.search.trim() && !docs.length) {
@@ -681,7 +684,7 @@ function renderLive(notes) {
   const i = notes.sections.findIndex((s) => s.status === 'working');
   if (i < 0) { box.classList.add('hidden'); return box; }
   const s = notes.sections[i];
-  box.append(h('div', { class: 'pages-tag' }, '✍️ ' + t('nowWriting', { from: s.from, to: s.to })));
+  box.append(h('div', { class: 'pages-tag' }, icon('hand'), ' ', t('nowWriting', { from: s.from, to: s.to })));
   if (s.markdown) box.append(mdEl(s.markdown));
   else box.append(h('div', { class: 'muted small' }, t('readingTheseP'), h('span', { class: 'typing' }, h('i'), h('i'), h('i'))));
   return box;
@@ -884,13 +887,13 @@ function renderTestTab() {
         pill = h('span', { class: 'badge' }, t('inProgress'));
       }
       list.append(h('div', { class: 'test-item' },
-        h('div', { style: 'font-size:24px' }, '📝'),
+        h('div', { class: 'ti-ico' }, icon('sheet')),
         h('div', { class: 'ti-main' },
           h('div', { class: 'ti-t' }, t('testLine', { n: q.questions.length, from: q.settings.from, to: q.settings.to })),
           h('div', { class: 'ti-s' }, `${fmtDate(q.createdAt)} · ${q.settings.types.map(typeName).join(', ')} · ${diffName(q.settings.difficulty)}`)),
         pill,
         h('button', { class: 'btn primary small', onclick: () => { S.openQuizId = q.id; render(); $('#main').scrollTop = 0; } }, q.submitted ? t('review') : t('open')),
-        h('button', { class: 'btn ghost small danger', title: t('deleteTest'), onclick: () => deleteQuiz(q) }, '🗑')));
+        h('button', { class: 'btn ghost small danger', title: t('deleteTest'), onclick: () => deleteQuiz(q) }, icon('eraser'))));
     }
     wrap.append(list);
   }
@@ -1289,7 +1292,7 @@ async function start() {
   await Promise.all([
     document.fonts.load('16px "Patrick Hand"', 'Aaçğışöü'),
     document.fonts.load('700 24px Caveat', 'Aaçğışöü'),
-    document.fonts.load('16px Nunito', 'Aaçğışöü'),
+    document.fonts.load('16px "Familjen Grotesk"', 'Aaçğışöü'),
     document.fonts.load('16px KaTeX_Main', 'x=1'),
     document.fonts.load('italic 16px KaTeX_Math', 'x'),
   ]).catch(() => {});

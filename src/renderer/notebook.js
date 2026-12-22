@@ -533,9 +533,9 @@ function renderNotebookView(extra) {
   nbAttachPointer(book);
   wrap.append(
     h('div', { class: 'toolbar nb-toolbar' },
-      h('button', { class: 'btn nb-turn', id: 'nbPrev', title: t('prevPage'), onclick: () => nbTurn(-1) }, '‹'),
+      h('button', { class: 'btn nb-turn', id: 'nbPrev', title: t('prevPage'), onclick: () => nbTurn(-1) }, icon('left')),
       h('button', { class: 'nb-ind', id: 'nbInd', title: t('goToPageHint'), onclick: () => nbAskPage('') }, ''),
-      h('button', { class: 'btn nb-turn', id: 'nbNext', title: t('nextPage'), onclick: () => nbTurn(1) }, '›'),
+      h('button', { class: 'btn nb-turn', id: 'nbNext', title: t('nextPage'), onclick: () => nbTurn(1) }, icon('right')),
       h('div', { class: 'sep' }),
       h('button', { class: 'btn small', onclick: () => { localStorage.setItem('nbHand', mode === 'hand' ? '0' : '1'); render(); } }, mode === 'hand' ? t('plainText') : t('handwriting')),
       ...(extra || [])),

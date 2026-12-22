@@ -8,7 +8,7 @@
 
 Yapay zeka tamamen senin bilgisayarında çalışır. Hesap, kart ya da API anahtarı yok; PDF'lerin hiçbir yere gönderilmez.
 
-![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-2.4.0-7c5cff)
+![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-2.5.0-1d5c4d)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-555)
 ![Electron](https://img.shields.io/badge/Electron-45-47848f?logo=electron&logoColor=white)
 ![Yerel yapay zeka](https://img.shields.io/badge/yapay%20zeka-yerel%20%26%20%C3%BCcretsiz-2ea44f)
@@ -41,8 +41,11 @@ Yapay zeka tamamen senin bilgisayarında çalışır. Hesap, kart ya da API anah
     <td width="50%"><img src="docs/screenshots/kapak.png" alt="Defter kapağı" /><p align="center"><b>Defter kapağı</b></p></td>
   </tr>
   <tr>
+    <td width="50%"><img src="docs/screenshots/deneme-testi.png" alt="Deneme testi" /><p align="center"><b>Optik form gibi deneme testi</b></p></td>
     <td width="50%"><img src="docs/screenshots/koyu-mod.png" alt="Koyu mod" /><p align="center"><b>Koyu mod</b></p></td>
-    <td width="50%"><img src="docs/screenshots/kapak-cesitleri.png" alt="Kapak çeşitleri" /><p align="center"><b>Kapak çeşitleri</b></p></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/kapak-cesitleri.png" alt="Kapak çeşitleri" /><p align="center"><b>Kapak çeşitleri</b></p></td>
   </tr>
 </table>
 
