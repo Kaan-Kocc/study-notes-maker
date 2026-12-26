@@ -1,4 +1,4 @@
-/* global h, t, mdToHtml, S, NO_CONTENT, renameDoc, $, coverFace, coverBack, pageExtras */
+/* global h, t, mdToHtml, S, NO_CONTENT, renameDoc, readPage, $, coverFace, coverBack, pageExtras, switch3d */
 'use strict';
 // The notebook: shows the notes as a real notebook with a cover, a contents page and
 // lined pages that turn with buttons, the arrow keys, or by dragging/swiping.
@@ -26,6 +26,11 @@ function classifyNote(bq) {
   bq.classList.add('nb-note-' + k);
 }
 
+/** "PDF pages 3–5" over a part of the notes: a link that opens the PDF there. */
+function pagesLink(s) {
+  return h('a', { class: 'nb-src', role: 'link', tabindex: '0', 'data-pdf': s.from, title: t('openAtPage', { p: s.from }) }, t('pagesTag', { from: s.from, to: s.to }));
+}
+
 /** Turns the notes into a flat list of blocks (headings, lists, boxes …) in reading order. */
 function nbBlocks(notes) {
   const blocks = [];
@@ -41,7 +46,7 @@ function nbBlocks(notes) {
   }
   let n2 = 0; let n3 = 0;
   for (const s of notes.sections) {
-    const tag = t('pagesTag', { from: s.from, to: s.to });
+    const tag = pagesLink(s);
     if (s.status === 'done' && s.markdown && s.markdown !== NO_CONTENT) {
       blocks.push(h('div', { class: 'nb-tag' }, tag));
       for (let el of md(s.markdown)) {
@@ -52,9 +57,9 @@ function nbBlocks(notes) {
         blocks.push(el);
       }
     } else if (s.status === 'skipped') {
-      blocks.push(h('div', { class: 'nb-skip' }, tag + ' · ' + t('skippedPart')));
+      blocks.push(h('div', { class: 'nb-skip' }, tag, ' · ' + t('skippedPart')));
     } else if (s.status === 'failed') {
-      blocks.push(h('div', { class: 'nb-skip bad' }, tag + ' · ' + t('partFailed')));
+      blocks.push(h('div', { class: 'nb-skip bad' }, tag, ' · ' + t('partFailed')));
     }
   }
   return blocks;
@@ -210,6 +215,19 @@ function nbPageEl(view, i, side) {
     body.append(h('div', { class: 'nb-skip' }, t('emptyNotebook')));
   }
   return page;
+}
+
+/** A page as a place in the notes, the same for every size of the paper: its first block, or minus its number. */
+function nbPlaceOf(pages, i) { return pages[i] && pages[i].start >= 0 ? pages[i].start : -i; }
+function nbFind(pages, place) {
+  if (place < 0) return Math.min(-place, pages.length - 1);
+  return Math.max(0, pages.findLastIndex((p) => p.start <= place));
+}
+
+/** Where the flat notebook is open. Nobody has turned a page since it came from 3D: exactly the place it had there. */
+function nbPlace() {
+  const { pages, index, cameFrom } = NB.view;
+  return cameFrom && cameFrom.index === index ? cameFrom.place : nbPlaceOf(pages, index);
 }
 
 /* ---------- showing and turning ---------- */
@@ -494,6 +512,8 @@ function nbLayout() {
   if (!NB.view || NB.lastKey !== key) {
     const built = nbBuild(S.doc.meta, notes, pw, ph, mode);
     let keep = S.nbPos[S.currentId] || 0;
+    const place = S.nbPlace[S.currentId];
+    if (place !== undefined) { keep = nbFind(built.pages, place); delete S.nbPlace[S.currentId]; }
     const old = NB.view && NB.view.docId === S.currentId ? NB.view : null;
     if (old) {
       keep = old.index;
@@ -512,6 +532,7 @@ function nbLayout() {
     }
     NB.view = { docId: S.currentId, sig, pages: built.pages, firstContent: built.firstContent, pw, ph, spread, mode, index: 0 };
     NB.view.index = nbNorm(keep);
+    if (place !== undefined) NB.view.cameFrom = { index: NB.view.index, place };
     S.nbPos[S.currentId] = NB.view.index;
     NB.lastKey = key;
   } else {
@@ -525,20 +546,29 @@ function nbLayout() {
   nbShow();
 }
 
+/** Switches between handwriting and plain letters. */
+function nbModeButton() {
+  const hand = nbMode() === 'hand';
+  return h('button', { class: 'btn small', onclick: () => { localStorage.setItem('nbHand', hand ? '0' : '1'); render(); } }, hand ? t('plainText') : t('handwriting'));
+}
+
 /** The notebook view (toolbar + book). extra: more toolbar buttons. */
 function renderNotebookView(extra) {
   const wrap = h('div', { class: 'nb-wrap', id: 'nbHost' });
-  const mode = nbMode();
   const book = h('div', { class: 'nb-book', id: 'nbBook' });
   nbAttachPointer(book);
+  // the pages are copies, so their links are looked after here
+  const follow = (e) => { const a = e.target.closest('[data-pdf]'); if (a) readPage(Number(a.dataset.pdf)); };
+  book.addEventListener('click', follow);
+  book.addEventListener('keydown', (e) => { if (e.key === 'Enter') follow(e); });
   wrap.append(
     h('div', { class: 'toolbar nb-toolbar' },
       h('button', { class: 'btn nb-turn', id: 'nbPrev', title: t('prevPage'), onclick: () => nbTurn(-1) }, icon('left')),
       h('button', { class: 'nb-ind', id: 'nbInd', title: t('goToPageHint'), onclick: () => nbAskPage('') }, ''),
       h('button', { class: 'btn nb-turn', id: 'nbNext', title: t('nextPage'), onclick: () => nbTurn(1) }, icon('right')),
       h('div', { class: 'sep' }),
-      h('button', { class: 'btn small', onclick: () => { localStorage.setItem('nbHand', mode === 'hand' ? '0' : '1'); render(); } }, mode === 'hand' ? t('plainText') : t('handwriting')),
-      ...(extra || [])),
+      nbModeButton(),
+      ...(extra || []), switch3d()),
     book,
     h('div', { class: 'nb-hint' }, t('swipeHint')));
   setTimeout(nbLayout, 0);

@@ -144,3 +144,54 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 /* keep the notebook toolbar on one line in the normal window size */
 .nb-wrap { container-type: inline-size; }
 @container (max-width: 1060px) { .nb-toolbar .btn.small { font-size: 13.5px; padding-inline: 9px; } .nb-toolbar .btn.small .ic { display: none; } .nb-toolbar .btn.ghost.small { padding-inline: 6px; } .nb-toolbar .nb-ind { min-width: 104px; } }
+
+/* ----- reading: one slim row, then the reader has the rest of the window ----- */
+#main.is-reading { overflow: hidden; }
+.reading { container: reading / inline-size; display: grid; grid-template-rows: 44px minmax(0, 1fr); height: 100%; }
+.read-head { display: flex; align-items: flex-end; gap: 14px; min-width: 0; padding: 0 10px 0 16px; }
+.read-head > .link { align-self: center; flex: none; font-size: 14px; }
+.read-title { min-width: 0; align-self: center; margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.read-head .tabs { flex: none; margin: 0; padding: 0; }
+.read-head .tab { padding: 8px 16px 9px; font-size: 14.5px; }
+.read-actions { display: flex; flex: none; align-self: center; margin-left: auto; }
+.read-actions .icon-btn { width: 32px; height: 32px; font-size: 16px; color: var(--ink-2); }
+.read-actions .icon-btn:hover { background: var(--hover); color: var(--ink); }
+.read-host { position: relative; min-height: 0; background: var(--panel); }
+.read-from { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.read-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); font-weight: 600; }
+.read-fail { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center; background: var(--bg); }
+.read-fail .big-emoji { font-size: 54px; color: var(--accent); }
+.read-fail h2 { margin: 4px 0 0; font-size: 24px; font-weight: 700; }
+.read-fail p { margin: 0; max-width: 460px; font-size: 16px; line-height: 1.5; color: var(--ink-2); }
+.read-fail .muted { color: var(--ink-3); font-size: 15px; }
+.read-fail .actions { margin-top: 18px; justify-content: center; }
+@container reading (max-width: 760px) {
+  .read-head { gap: 9px; padding-left: 12px; } .read-head .tab { padding-inline: 11px; } .read-head .tab > .ic { display: none; }
+}
+
+/* the reader in the whole window */
+.full-window #topbar, .full-window #sidebar { display: none; }
+.full-window #app { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.full-window #main { grid-column: 1; grid-row: 1; border-radius: 0; }
+html:has(.is-reading) #toasts { bottom: 74px; } /* above the page ruler of the reader */
+
+/* ----- the 3D switch, and the 3D bookcase behind the page of the library ----- */
+.switch-3d { border: 0; background: none; font-family: inherit; cursor: pointer; }
+.lib-head .switch-3d { font-size: 15px; height: 38px; }
+.set-3d { display: flex; align-items: center; justify-content: space-between; gap: 22px; margin: 2px 0 16px; }
+.set-3d .hint { margin-top: 3px; font-size: 13px; line-height: 1.45; color: var(--ink-3); }
+#main:has(> #layer3d) { isolation: isolate; } /* the bookcase lies behind the text, but over the mat */
+#layer3d { z-index: -1; pointer-events: none; }
+
+/* ----- first screen: two ways to begin ----- */
+.ways { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; max-width: 920px; margin: 6px auto 0; }
+.way { display: flex; flex-direction: column; align-items: flex-start; padding: 22px 26px 24px; border-radius: 8px; background: var(--panel); box-shadow: 0 1px 0 var(--paper-edge); }
+.way-ic { font-size: 34px; line-height: 1; color: var(--accent); }
+.way h2 { margin: 10px 0 6px; font-size: 22px; font-weight: 700; }
+.way p { flex: 1; margin: 0 0 20px; font-size: 15.5px; line-height: 1.5; color: var(--ink-2); }
+.way .dl-box { width: 100%; }
+.ways-note { margin: 18px 0 0; text-align: center; color: var(--ink-3); }
+
+/* a link from the notes to the pages of the PDF they were made from */
+.nb-src { color: inherit; cursor: pointer; text-decoration: underline dotted 1.5px; text-underline-offset: 3px; }
+.nb-src:hover, .nb-src:focus-visible { color: var(--nb-h2); text-decoration-style: solid; }

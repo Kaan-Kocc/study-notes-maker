@@ -1,11 +1,11 @@
 {
   "name": "study-notes-maker",
-  "version": "2.5.1",
+  "version": "2.6.0",
   "description": "Turns study PDFs into student-style notes and practice tests with a free AI that runs on your computer.",
   "main": "src/main.js",
   "scripts": {
     "start": "node scripts/vendor.js && electron .",
-    "test": "node --test --test-concurrency=1 test/core.test.js",
+    "test": "node --test --test-concurrency=1 \"test/!(model).test.{js,mjs}\"",
     "vendor": "node scripts/vendor.js",
     "dist:win": "node scripts/vendor.js && node scripts/prepare-ai-binaries.js && node scripts/build-win.js",
     "dist:mac": "node scripts/vendor.js && electron-builder --mac",
@@ -23,7 +23,9 @@
   "devDependencies": {
     "electron": "^45.6.0",
     "electron-builder": "^26.18.0",
-    "katex": "^0.19.1"
+    "esbuild": "^0.28.2",
+    "katex": "^0.19.1",
+    "three": "^0.188.0"
   },
   "productName": "Study Notes Maker",
   "private": true,

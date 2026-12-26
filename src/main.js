@@ -3,6 +3,9 @@ const path = require('node:path');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const { PdfWorker } = require('./pdf');
+const { createPdfSource } = require('./pdf-source');
+const { watchGpu, reviveWindow } = require('./gpu-watch');
+const { ownFile } = require('./own-file');
 const { Library, Settings } = require('./store');
 const { runNotes, runQuiz, NO_CONTENT, JobError } = require('./jobs');
 const { LocalAI, CATALOG, defaultModelId } = require('./local-ai');
@@ -18,6 +21,8 @@ let lib = null;
 let settings = null;
 let ai = null;
 const pdfWorker = new PdfWorker();
+let pdfSource = null; // gives the reader the PDFs of the library, piece by piece
+let gpu = null; // keeps an eye on the graphics process while 3D is on
 let currentJob = null; // { docId, kind, ctrl, ended } - the AI does one job at a time
 
 // If something goes wrong while starting, write it down and tell the user instead of
@@ -87,8 +92,10 @@ function createWindow() {
   win.once('ready-to-show', () => { if (win && !win.isDestroyed()) win.show(); });
   // some graphics drivers never send 'ready-to-show': show the window anyway after a moment
   setTimeout(() => { if (win && !win.isDestroyed() && !win.isVisible()) win.show(); }, 3000);
-  win.webContents.on('render-process-gone', (_e, d) => logProblem('render-process-gone', JSON.stringify(d)));
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  const page = path.join(__dirname, 'renderer', 'index.html');
+  const here = win;
+  reviveWindow({ win, log: (text) => logProblem('render-process-gone', text), load: () => here.loadFile(page, { hash: 'flat' }) });
+  win.loadFile(page);
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) e.preventDefault(); });
   win.on('closed', () => { win = null; });
@@ -235,9 +242,19 @@ function registerIpc() {
       job.ctrl.abort();
       await Promise.race([job.ended, new Promise((r) => setTimeout(r, 15000))]);
     }
+    await pdfSource.close(id); // Windows does not delete a file that is open
     await lib.remove(id);
     return true;
   });
+
+  // reading a PDF: its bytes, what pdf.js needs beside them, and the saved text for the search
+  for (const name of ['open', 'read', 'close', 'asset', 'pages']) handle('pdf:' + name, (...args) => pdfSource[name](...args));
+  handle('reading:get', (id) => lib.reading(id));
+  handle('reading:save', async (id, state) => { await lib.saveReading(id, state); return true; });
+  handle('app:file', (name) => ownFile(name));
+  handle('gpu:state', () => ({ ...gpu.state(), diedLastTime: gpu.diedLastTime() }));
+  handle('gpu:starting', () => { gpu.starting(); return true; });
+  handle('gpu:fine', () => { gpu.fine(); return true; });
 
   handle('notes:estimate', async (id, opts) => {
     const meta = await lib.meta(id);
@@ -368,6 +385,8 @@ app.whenReady().then(() => {
   lib = new Library(path.join(app.getPath('userData'), 'library'));
   settings = new Settings(path.join(app.getPath('userData'), 'settings.json'));
   ai = new LocalAI(path.join(app.getPath('userData'), 'models'), (url, opts) => net.fetch(url, opts));
+  pdfSource = createPdfSource({ lib });
+  gpu = watchGpu({ app, file: path.join(app.getPath('userData'), '3d-starting'), log: (text) => logProblem('graphics', text), send: (state) => send('gpu', state) });
   buildMenu();
   registerIpc();
   createWindow();
@@ -384,4 +403,17 @@ app.on('window-all-closed', () => {
   if (ai) for (const id of Object.keys(CATALOG)) ai.cancelDownload(id);
   pdfWorker.stop();
   app.quit();
+});
+
+// The window sends the last page and marks while it closes: let them reach the disk.
+let savedAll = false;
+app.on('will-quit', (e) => {
+  if (savedAll || !gpu) return;
+  e.preventDefault();
+  savedAll = true;
+  gpu.fine(); // closed in good order, so 3D did not bring the app down
+  const saved = Promise.all([lib.saved(), pdfSource.closeAll()]).catch((err) => logProblem('quit', err));
+  // not before this event is over: Electron ignores a quit() that comes while it still handles the first one, and the
+  // app would live on without a window
+  Promise.race([saved, new Promise((r) => setTimeout(r, 3000))]).then(() => setImmediate(() => app.quit()));
 });

@@ -6,8 +6,19 @@ const crypto = require('node:crypto');
 
 async function writeJsonAtomic(file, data) {
   const tmp = file + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';
-  await fsp.writeFile(tmp, JSON.stringify(data), 'utf8');
-  await fsp.rename(tmp, file);
+  try {
+    await fsp.writeFile(tmp, JSON.stringify(data), 'utf8');
+    for (let i = 0; ; i++) {
+      try { await fsp.rename(tmp, file); return; } catch (err) {
+        // on Windows a virus scanner may hold the file for a moment
+        if (i >= 5 || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
+        await new Promise((r) => setTimeout(r, 60 * 2 ** i));
+      }
+    }
+  } catch (err) {
+    await fsp.rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 async function readJson(file, fallback) {
@@ -19,12 +30,34 @@ function newId() {
 }
 
 const SAFE_ID = /^[a-z0-9]+$/;
+const MAX_READING = 2 * 1024 * 1024;
+
+/** What the reader keeps about a PDF, with only the parts it may have. Null when it is nothing of the kind. */
+function cleanReading(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const whole = (v) => (Number.isSafeInteger(v) ? v : null);
+  const isPage = (n) => Number.isSafeInteger(n) && n >= 1;
+  const isRect = (q) => Array.isArray(q) && q.length === 4 && q.every(Number.isFinite);
+  const isMark = (m) => m && isPage(m.page) && list(m.rects).length > 0 && m.rects.every(isRect);
+  return {
+    v: 1,
+    page: isPage(raw.page) ? raw.page : 1,
+    pages: raw.pages === 'one' || raw.pages === 'two' ? raw.pages : 'auto',
+    bookmarks: [...new Set(list(raw.bookmarks).filter(isPage))],
+    marks: list(raw.marks).filter(isMark).map((m) => ({
+      id: text(m.id, 40), page: m.page, color: text(m.color, 20), from: whole(m.from), to: whole(m.to), rects: m.rects, text: text(m.text, 20000), at: whole(m.at),
+    })),
+  };
+}
 
 class Library {
   constructor(root) {
     this.root = root;
     fs.mkdirSync(root, { recursive: true });
     this.pagesCache = new Map();
+    this.saves = new Map(); // id -> the last save of reading.json, while it is running
   }
 
   dir(id) {
@@ -92,6 +125,7 @@ class Library {
 
   async remove(id) {
     this.pagesCache.delete(id);
+    await this.saves.get(id); // a file that is written now would stay behind
     await fsp.rm(this.dir(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
@@ -102,6 +136,31 @@ class Library {
   }
   async saveNotes(id, notes) { await writeJsonAtomic(path.join(this.dir(id), 'notes.json'), notes); }
   async deleteNotes(id) { await fsp.rm(path.join(this.dir(id), 'notes.json'), { force: true }); }
+
+  /** Where the reader was in the PDF, with bookmarks and marks: { v, page, pages, bookmarks, marks }, or null. */
+  async reading(id) {
+    const file = path.join(this.dir(id), 'reading.json');
+    let text;
+    // a file that is there but cannot be read now is an error: an empty answer would be saved over all marks
+    try { text = await fsp.readFile(file, 'utf8'); } catch (err) { if (err.code === 'ENOENT') return null; throw err; }
+    try { return cleanReading(JSON.parse(text)); } catch {
+      await fsp.rename(file, file + '.bad').catch(() => {});
+      return null;
+    }
+  }
+  async saveReading(id, state) {
+    const file = path.join(this.dir(id), 'reading.json');
+    const data = cleanReading(state);
+    if (!data) throw Object.assign(new Error('Nothing to save.'), { code: 'bad_request' });
+    if (Buffer.byteLength(JSON.stringify(data)) > MAX_READING) throw Object.assign(new Error('Too many marks to save.'), { code: 'too_big' });
+    // one after the other, so that the newest state is the one that stays
+    const save = Promise.resolve(this.saves.get(id)).then(() => writeJsonAtomic(file, data));
+    const over = save.catch(() => {}).then(() => { if (this.saves.get(id) === over) this.saves.delete(id); });
+    this.saves.set(id, over);
+    await save;
+  }
+  /** Resolves when nothing is being written any more. */
+  async saved() { await Promise.all(this.saves.values()); }
 
   quizDir(id) { return path.join(this.dir(id), 'tests'); }
   async quizzes(id) {

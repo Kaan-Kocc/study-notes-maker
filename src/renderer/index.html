@@ -2,13 +2,14 @@
 <html lang="tr">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Study Notes Maker</title>
   <script src="theme.js"></script>
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="covers.css">
   <link rel="stylesheet" href="pencil.css">
+  <link rel="stylesheet" href="read/read.css">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="wobble"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2.4"/></filter></svg>
@@ -53,7 +54,10 @@
   <script src="icons.js"></script>
   <script src="i18n.js"></script>
   <script src="covers.js"></script>
+  <script src="view3d.js"></script>
   <script src="notebook.js"></script>
+  <script src="reading.js"></script>
+  <script src="shelf3d.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

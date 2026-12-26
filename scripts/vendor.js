@@ -20,4 +20,16 @@ fs.writeFileSync(path.join(kout, 'katex.min.css'), css);
 for (const f of fs.readdirSync(path.join(kx, 'fonts'))) {
   if (f.endsWith('.woff2')) fs.copyFileSync(path.join(kx, 'fonts', f), path.join(kout, 'fonts', f));
 }
+// pdf.js reads and draws the PDFs
+require('./vendor-pdfjs').vendorPdfjs({ root });
+// three.js draws the 3D view: the whole library packed into one small file
+const tout = path.join(out, 'three');
+fs.mkdirSync(tout, { recursive: true });
+require('esbuild').buildSync({
+  stdin: { contents: "export * from 'three';", resolveDir: root, loader: 'js' },
+  bundle: true, minify: true, format: 'esm', target: 'chrome150', legalComments: 'none',
+  banner: { js: '/* three.js, MIT licence, see LICENSE in this folder. https://threejs.org */' },
+  outfile: path.join(tout, 'three.min.js'),
+});
+fs.copyFileSync(path.join(root, 'node_modules', 'three', 'LICENSE'), path.join(tout, 'LICENSE'));
 console.log('vendor files copied');

@@ -1,4 +1,4 @@
-/* global icon, iconText, plainText, marked, DOMPurify, api, I18N, stripEmoji, mathProtect, mathRestore, mathTextHtml */
+/* global icon, iconText, plainText, marked, DOMPurify, api, I18N, stripEmoji, mathProtect, mathRestore, mathTextHtml, V3, Reading, Shelf3d */
 'use strict';
 
 // `api` is provided by preload.js (window.api), `I18N` by i18n.js
@@ -15,7 +15,9 @@ const S = {
   adding: [], // [{ file, name, done, total }]
   currentId: null,
   doc: null, // { meta, notes, quizzes, busy }
-  tab: 'notes',
+  tab: 'read', // read, notes or test
+  tabs: {}, // doc id -> the tab used last
+  readAt: null, // page the PDF is to be opened at, from a link in the notes or in a test
   openQuizId: null,
   quizProgress: null,
   notesForm: null,
@@ -26,7 +28,10 @@ const S = {
   settingsRefresh: null,
   search: '',
   shelf: null, // library overview: docs with notes status
+  place: 0, // goes up whenever something is opened
   nbPos: {}, // doc id -> page the notebook was open at
+  nbPlace: {}, // doc id -> the same as a place in the notes, left behind by the notebook in 3D (nbPlaceOf)
+  scroll: {}, // doc id + tab -> how far it was scrolled
 };
 
 // ---------- texts ----------
@@ -267,7 +272,7 @@ async function needAi() {
   const id = chosenModel();
   if (S.dl[id]) { toast(t('aiDownloading', { p: dlPercent(id) })); return true; }
   const size = fmtGB(S.ai.models[id].bytes);
-  const ok = await confirmBox(t('aiNotInstalled'), t('needAiBanner') + ' ' + t('step1b', { size }), t('downloadAi', { size }));
+  const ok = await confirmBox(t('aiNotInstalled'), t('needAiBanner') + ' ' + t('aiOnce', { size }), t('downloadAi', { size }));
   if (ok) startDownload(id);
   return true;
 }
@@ -278,6 +283,7 @@ function openSettings() {
     uiLang: S.lang,
     language: S.settings.language || 'auto',
     model: chosenModel(),
+    view3d: V3.on,
   };
   openModal((box, close) => {
     const fill = () => {
@@ -319,12 +325,22 @@ function openSettings() {
             h('div', { class: 'muted small' }, modelDesc(id)),
             h('div', { style: 'margin-top:6px' }, state))));
       }
+      const sw = h('button', { type: 'button', class: 'rd-3d switch-3d', role: 'switch', 'aria-checked': String(pending.view3d), 'aria-disabled': String(!V3.possible),
+        'aria-labelledby': 'set3d', 'aria-describedby': 'set3dText', onclick: () => {
+          if (V3.possible) pending.view3d = !pending.view3d;
+          sw.setAttribute('aria-checked', String(pending.view3d));
+        } }, h('i'));
       box.append(
         h('h2', null, t('settingsTitle')),
         h('p', { class: 'muted', style: 'margin:0 0 16px;line-height:1.5' }, t('freeNote')),
         h('div', { class: 'form-row' },
           h('div', { class: 'field', style: 'flex:1' }, h('label', null, t('uiLanguage')), uiSel),
           h('div', { class: 'field', style: 'flex:1' }, h('label', null, t('defaultLang')), langSel)),
+        h('div', { class: 'set-3d' },
+          h('div', null,
+            h('div', { class: 'field-label', id: 'set3d' }, t('v3_setting')),
+            h('div', { class: 'hint', id: 'set3dText' }, V3.possible ? t('v3_settingText') : V3.reason)),
+          sw),
         h('div', { class: 'field', style: 'margin-top:8px' },
           h('div', { class: 'field-label' }, t('aiModel')),
           rows,
@@ -344,6 +360,7 @@ function openSettings() {
               applyStaticTexts();
               toast(t('settingsSaved'), 'good');
               render();
+              if (pending.view3d !== V3.on) V3.press(pending.view3d);
             },
           }, t('save'))),
       );
@@ -363,6 +380,10 @@ async function loadDocs() {
 async function addFiles(paths) {
   const pdfs = paths.filter((p) => p && /\.pdf$/i.test(p));
   if (paths.length && !pdfs.length) { toast(t('err_not_pdf'), 'bad'); return; }
+  const several = pdfs.length > 1;
+  if (several && S.doc) openLibrary();
+  const place = S.place;
+  const added = [];
   for (const file of pdfs) {
     const name = file.split(/[\\/]/).pop().replace(/\.pdf$/i, '');
     const item = { file, name, done: 0, total: 0 };
@@ -375,11 +396,18 @@ async function addFiles(paths) {
       renderSidebar();
       continue;
     }
+    added.push(r.value);
     await loadDocs();
-    await openDoc(r.value.id);
-    const poor = r.value.chars < r.value.numPages * 100;
-    toast(poor ? t('addedScanned', { name }) : t('added', { name, pages: pagesText(r.value.numPages) }), poor ? 'bad' : 'good');
+    if (!several || S.doc) continue;
+    if (Shelf3d.on) Shelf3d.added(r.value.id); else render();
   }
+  if (added.length > 1) toast(t('addedMany', { n: added.length }), 'good');
+  if (added.length !== 1) return;
+  // the book opens at once, unless something else was opened while a big file was being read
+  const [doc] = added;
+  if (!several && S.place === place) await openDoc(doc.id, { tab: 'read' }); else if (!S.doc) render();
+  const poor = doc.chars < doc.numPages * 100;
+  toast(t(poor ? 'addedScanned' : 'added', { name: doc.name }), 'good');
 }
 
 async function pickFiles() {
@@ -397,14 +425,31 @@ function keepLiveQuizzes(fresh) {
   return fresh;
 }
 
-async function openDoc(id, { keepTab = false } = {}) {
+/** The tab a document opens with: the book while there are no notes, then the one used last. */
+function tabFor(id, notes = (S.shelf || []).some((d) => d.id === id && d.notes)) {
+  return notes ? S.tabs[id] || 'notes' : 'read';
+}
+
+function rememberTabs() { localStorage.setItem('tabs', JSON.stringify(S.tabs)); }
+
+function setTab(tab) {
+  if (S.tab !== 'read') S.scroll[S.currentId + S.tab] = $('#main').scrollTop;
+  S.tab = tab;
+  S.tabs[S.currentId] = tab;
+  rememberTabs();
+  render();
+  $('#main').scrollTop = S.scroll[S.currentId + tab] || 0;
+}
+
+async function openDoc(id, { tab = null } = {}) {
+  const place = ++S.place;
   const r = await call(api.library.get(id));
-  if (r.failed) return;
+  if (r.failed || place !== S.place) return;
   if (!r.value) { toast(t('err_not_found'), 'bad'); await loadDocs(); S.currentId = null; S.doc = null; render(); return; }
   if (S.currentId !== id) {
-    S.openQuizId = null; S.quizProgress = null; S.notesForm = null; S.quizForm = null; S.quizError = '';
-    if (!keepTab) S.tab = 'notes';
-  }
+    S.openQuizId = null; S.quizProgress = null; S.notesForm = null; S.quizForm = null; S.quizError = ''; S.readAt = null;
+    S.tab = tab || tabFor(id, !!r.value.notes);
+  } else if (tab) S.tab = tab;
   S.currentId = id;
   S.doc = keepLiveQuizzes(r.value);
   render();
@@ -412,9 +457,17 @@ async function openDoc(id, { keepTab = false } = {}) {
 }
 
 function openLibrary() {
+  S.place++;
+  if (Reading.id) Shelf3d.comingBack(Reading.id);
   S.currentId = null; S.doc = null; S.openQuizId = null;
   render();
   $('#main').scrollTop = 0;
+}
+
+/** Opens the PDF of this document at a page: links in the notes and in a corrected test. */
+function readPage(page) {
+  S.readAt = page;
+  setTab('read');
 }
 
 async function refreshDoc() {
@@ -451,6 +504,8 @@ function toggleTheme() {
   document.documentElement.setAttribute('data-theme', next);
   localStorage.setItem('theme', next);
   applyThemeButton();
+  Reading.setTheme();
+  Shelf3d.setNight();
 }
 
 function matches(name) {
@@ -463,6 +518,11 @@ function render() {
   renderAiWidget();
   const main = $('#main');
   const scroll = main.scrollTop;
+  // the open book and the 3D bookcase are not drawn again, they only take what is new
+  if (Reading.wanted) { Shelf3d.close(); Reading.show(); return; }
+  Reading.close();
+  if (!S.doc && S.docs.length && V3.on) { Shelf3d.show(); main.scrollTop = scroll; return; }
+  Shelf3d.close();
   // someone typing an answer must not lose the cursor when the page is drawn again
   const act = document.activeElement;
   const typing = act && act.dataset && act.dataset.answer && main.contains(act)
@@ -505,21 +565,20 @@ function renderSidebar() {
   if (!S.docs.length && !S.adding.length) list.append(h('div', { class: 'side-empty' }, t('noDocs')));
 }
 
+/** The first screen: reading needs nothing, notes need the AI. Neither has to wait for the other. */
 function renderWelcome() {
   const id = chosenModel();
   const size = fmtGB(S.ai.models[id].bytes);
+  const way = (ic, title, text, action) => h('section', { class: 'way' }, h('div', { class: 'way-ic' }, icon(ic)), h('h2', null, title), h('p', null, text), action);
   return h('div', { class: 'page' },
     h('div', { class: 'hero' },
       h('div', { class: 'big-emoji' }, icon('shelf')),
       h('h1', null, t('welcomeTitle')),
       h('p', null, t('welcomeText'))),
-    h('ol', { class: 'steps' },
-      h('li', null, h('b', null, t('step1')), t('step1b', { size })),
-      h('li', null, h('b', null, t('step2')), t('step2b')),
-      h('li', null, h('b', null, t('step3')), t('step3b'))),
-    h('div', { style: 'text-align:center;margin-top:22px;max-width:560px;margin-left:auto;margin-right:auto' },
-      S.dl[id] ? dlBar(id) : h('button', { class: 'btn primary big', onclick: () => startDownload(id) }, t('downloadAi', { size })),
-      h('div', { style: 'margin-top:14px' }, h('button', { class: 'link', onclick: pickFiles }, t('addPdf')))));
+    h('div', { class: 'ways' },
+      way('open', t('wayRead'), t('wayReadText'), h('button', { class: 'btn primary big', onclick: pickFiles }, t('addPdf'))),
+      way('hand', t('wayNotes'), t('wayNotesText', { size }), S.dl[id] ? dlBar(id) : h('button', { class: 'btn primary big', onclick: () => startDownload(id) }, t('downloadAi', { size })))),
+    h('p', { class: 'ways-note' }, t('waysNote')));
 }
 
 function aiBanner() {
@@ -545,27 +604,54 @@ function renderEmpty() {
       h('div', { class: 'muted', style: 'margin-top:4px' }, t('dropMany'))));
 }
 
+/** The 3D switch of the library. The reader has its own in its strip of tools. */
+function switch3d() {
+  const b = h('button', { class: 'rd-3d switch-3d', role: 'switch', 'aria-checked': String(V3.on), 'aria-disabled': String(!V3.possible), 'aria-label': t('v3_setting'),
+    title: V3.possible ? t('v3_settingText') : V3.reason, onclick: async () => {
+      b.setAttribute('aria-busy', 'true');
+      await V3.press(!V3.on);
+      b.removeAttribute('aria-busy');
+      const next = $('.lib-head .switch-3d');
+      if (next && document.activeElement === document.body) next.focus({ focusVisible: false }); // the header was drawn again
+    } }, h('span', null, '3D'), h('i'));
+  return b;
+}
+
+function libHead() {
+  const none = S.search.trim() && !S.docs.some((d) => matches(d.name));
+  return h('div', { class: 'lib-head' },
+    h('div', null,
+      h('h1', null, t('libraryTitle'), h('span', { class: 'lib-squiggle', html: '<svg viewBox="0 0 200 22" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"><path d="M4 12 q12 -12 24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0"/></svg>' })),
+      h('p', null, none && V3.on ? t('noResults') : t('librarySub'))),
+    switch3d());
+}
+
 function renderLibrary() {
   const grid = h('div', { class: 'shelf', id: 'shelf' });
-  const page = h('div', { class: 'page lib-page' },
-    aiBanner(),
-    h('div', { class: 'lib-head' },
-      h('div', null,
-        h('h1', null, t('libraryTitle'), h('span', { class: 'lib-squiggle', html: '<svg viewBox="0 0 200 22" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"><path d="M4 12 q12 -12 24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0"/></svg>' })),
-        h('p', null, t('librarySub')))),
-    grid);
+  const page = h('div', { class: 'page lib-page' }, libHead(), grid);
   // draw after the page is in the window, so the shelves know how wide they can be
   requestAnimationFrame(() => fillShelf(grid));
   api.library.shelf().then((r) => { if (r && r.ok) { S.shelf = r.value; if ($('#shelf') === grid) fillShelf(grid); } });
   if (!S.shelfObserver) {
     S.shelfObserver = new ResizeObserver(debounce(() => {
       const g = $('#shelf');
-      if (g && g.dataset.w !== String(g.clientWidth)) fillShelf(g);
+      if (g && !Shelf3d.on && g.dataset.w !== String(g.clientWidth)) fillShelf(g);
     }, 120));
   }
   S.shelfObserver.disconnect();
   S.shelfObserver.observe(grid);
   return page;
+}
+
+/** What the small card over a notebook says about it. */
+function pillsOf(d) {
+  const pills = [h('span', { class: 'pill' }, pagesText(d.numPages))];
+  if (d.busy === 'notes') pills.push(h('span', { class: 'pill run' }, t('notesWorking')));
+  else if (d.notes && d.notes.status === 'done') pills.push(h('span', { class: 'pill ok' }, t('notesReady')));
+  else if (d.notes) pills.push(h('span', { class: 'pill' }, t('partsDone', { done: d.notes.done, total: d.notes.total })));
+  else if ('notes' in d) pills.push(h('span', { class: 'pill' }, t('noNotesYet')));
+  if (d.quizzes) pills.push(h('span', { class: 'pill' }, t('testsCount', { n: d.quizzes })));
+  return pills;
 }
 
 function fillShelf(grid) {
@@ -574,12 +660,7 @@ function fillShelf(grid) {
   const items = [];
   docs.forEach((d0, i) => {
     const d = byId.get(d0.id) || d0;
-    const pills = [h('span', { class: 'pill' }, pagesText(d.numPages))];
-    if (d.busy === 'notes') pills.push(h('span', { class: 'pill run' }, t('notesWorking')));
-    else if (d.notes && d.notes.status === 'done') pills.push(h('span', { class: 'pill ok' }, t('notesReady')));
-    else if (d.notes) pills.push(h('span', { class: 'pill' }, t('partsDone', { done: d.notes.done, total: d.notes.total })));
-    else if (byId.size) pills.push(h('span', { class: 'pill' }, t('noNotesYet')));
-    if (d.quizzes) pills.push(h('span', { class: 'pill' }, t('testsCount', { n: d.quizzes })));
+    const pills = pillsOf(d);
     const open = () => openDoc(d.id);
     // every fifth notebook stands face-out, like on a shop shelf
     if (i % 5 === 0) items.push({ kind: 'face', el: faceEl(d, pills, open), w: 158 });
@@ -597,10 +678,16 @@ function fillShelf(grid) {
   buildBookcase(grid, items);
 }
 
-function renderDoc() {
-  const { meta, notes, quizzes, busy } = S.doc;
+function docTabs() {
+  const { notes, quizzes, busy } = S.doc;
   const notesBadge = busy.notes ? h('span', { class: 'badge' }, t('working')) : (notes && notes.status === 'done' ? h('span', { class: 'badge' }, '✓') : null);
   const testBadge = busy.quiz ? h('span', { class: 'badge' }, t('working')) : (quizzes.length ? h('span', { class: 'badge' }, quizzes.length) : null);
+  const tab = (id, text, badge) => h('button', { class: 'tab' + (S.tab === id ? ' active' : ''), onclick: () => { if (S.tab !== id) setTab(id); } }, text, badge);
+  return h('div', { class: 'tabs' }, tab('read', t('tabRead')), tab('notes', t('tabNotes'), notesBadge), tab('test', t('tabTest'), testBadge));
+}
+
+function renderDoc() {
+  const { meta } = S.doc;
   return h('div', { class: 'page wide' },
     h('div', { class: 'doc-head' },
       h('div', null, h('button', { class: 'link small', style: 'margin-bottom:6px', onclick: openLibrary }, t('backToLib')), h('h1', { class: 'title' }, meta.name)),
@@ -609,9 +696,7 @@ function renderDoc() {
         h('button', { class: 'btn ghost small danger', onclick: removeDoc }, t('remove')))),
     h('div', { class: 'doc-sub' }, t('addedOn', { pages: pagesText(meta.numPages), date: fmtDate(meta.addedAt) })),
     aiBanner(),
-    h('div', { class: 'tabs' },
-      h('button', { class: 'tab' + (S.tab === 'notes' ? ' active' : ''), onclick: () => { S.tab = 'notes'; render(); } }, t('tabNotes'), notesBadge),
-      h('button', { class: 'tab' + (S.tab === 'test' ? ' active' : ''), onclick: () => { S.tab = 'test'; render(); } }, t('tabTest'), testBadge)),
+    docTabs(),
     S.tab === 'notes' ? renderNotesTab() : renderTestTab());
 }
 
@@ -628,8 +713,14 @@ async function renameDoc() {
 async function removeDoc() {
   const ok = await confirmBox(t('removeTitle'), t('removeText', { name: S.doc.meta.name }), t('removeOk'), true);
   if (!ok) return;
-  const r = await call(api.library.remove(S.currentId));
-  if (r.failed) return;
+  const id = S.currentId;
+  await Reading.close(); // the book is put away first, its file cannot be deleted while it is open
+  const r = await call(api.library.remove(id));
+  if (r.failed) { render(); return; }
+  Reading.forget(id);
+  delete S.tabs[id];
+  rememberTabs();
+  S.place++;
   S.currentId = null; S.doc = null;
   await loadDocs();
   render();
@@ -761,10 +852,12 @@ function renderNotesStatus(notes, running) {
     skipped && !c.total ? h('div', { class: 'banner warn', style: 'margin-top:10px' }, h('div', { class: 'b-text' }, t('allScanned'))) : null);
 }
 
-function notesActions() {
-  const size = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--notes-size'), 10) || 16;
+function notesSize() { return parseInt(getComputedStyle(document.documentElement).getPropertyValue('--notes-size'), 10) || 16; }
+
+/** Smaller and bigger letters for the notes. */
+function sizeButtons() {
   const setSize = (d) => {
-    const n = Math.max(12, Math.min(24, size + d));
+    const n = Math.max(12, Math.min(24, notesSize() + d));
     document.documentElement.style.setProperty('--notes-size', n + 'px');
     localStorage.setItem('notesSize', n);
     render();
@@ -772,6 +865,23 @@ function notesActions() {
   return [
     h('button', { class: 'btn ghost small', title: t('smaller'), onclick: () => setSize(-1) }, 'A−'),
     h('button', { class: 'btn ghost small', title: t('bigger'), onclick: () => setSize(1) }, 'A+'),
+  ];
+}
+
+/** What the reader offers for a notebook in 3D: the same as the toolbar of the flat one. */
+function notebookTools() {
+  const { from, to, detail } = S.doc.notes.settings;
+  return {
+    strip: [nbModeButton(), ...sizeButtons()],
+    label: t('saveOrCopy'),
+    note: plainText(t('madeWith', { from, to, detail: (t('detailWord') || {})[detail] || '' })),
+    rows: [['savePdf', exportNotesPdf], ['copyAll', copyNotes], ['saveText', saveMarkdown], ['newNotes', redoNotes]].map(([key, run]) => ({ label: t(key), run })),
+  };
+}
+
+function notesActions() {
+  return [
+    ...sizeButtons(),
     h('div', { class: 'spacer' }),
     h('button', { class: 'btn small', onclick: exportNotesPdf }, t('savePdf')),
     h('button', { class: 'btn small', onclick: copyNotes }, t('copyAll')),
@@ -832,11 +942,20 @@ async function startNotes(opts) {
 
 async function redoNotes() {
   const ok = await confirmBox(t('newNotesTitle'), t('newNotesText'), t('newNotesOk'), true);
-  if (!ok) return;
+  if (!ok) return false;
   const r = await call(api.notes.remove(S.currentId));
-  if (r.failed) return;
+  if (r.failed) return false;
   S.doc.notes = null; S.notesForm = null;
   render();
+  return true;
+}
+
+/** The pencil in the reader: the notes form with these pages filled in. */
+async function notesFromPages({ from, to }) {
+  if (S.doc.busy.notes) { toast(t('err_busy')); return; }
+  if (S.doc.notes && !(await redoNotes())) return;
+  S.notesForm = { from, to, detail: 'standard', language: S.settings.language || 'auto' };
+  setTab('notes');
 }
 
 function notesPrintHtml() {
@@ -973,6 +1092,7 @@ async function createQuiz() {
   await refreshDoc();
   if (r.value.made < f.count) toast(t('fewerQs', { made: r.value.made }), 'bad');
   S.openQuizId = r.value.id;
+  if (S.tab !== 'test') { toast(t('testReady'), 'good'); return; }
   render();
   $('#main').scrollTop = 0;
 }
@@ -1043,7 +1163,8 @@ function renderQuiz(quiz) {
     const a = quiz.answers[i] || {};
     const box = h('div', { class: 'q' });
     box.append(h('div', { class: 'q-head' }, h('div', { class: 'q-num' }, i + 1), h('div', { class: 'q-text', html: mathTextHtml(q.question) }), h('div', { class: 'q-type' }, typeName(q.type))));
-    const pageNote = q.page ? h('div', { class: 'small muted', style: 'margin-top:4px' }, t('seePage', { p: q.page })) : null;
+    const pageNote = q.page ? h('div', { style: 'margin-top:4px' },
+      h('button', { class: 'link small', title: t('openAtPage', { p: q.page }), onclick: () => readPage(q.page) }, icon('open'), t('seePage', { p: q.page }))) : null;
     if (q.type === 'short_answer') {
       const ta = h('textarea', { placeholder: t('typeAnswer'), disabled: quiz.submitted, 'data-answer': quiz.id + '/' + i });
       ta.value = a.text || '';
@@ -1170,6 +1291,7 @@ function onEvent(channel, p) {
     if (p === 'settings') openSettings();
     return;
   }
+  if (channel === 'gpu') { V3.onGpu(p); return; }
   if (channel === 'ai:download') { onDownloadEvent(p); return; }
   if (channel === 'ai:loading') {
     S.aiLoading = !!p.loading;
@@ -1192,8 +1314,13 @@ function onEvent(channel, p) {
   if (channel === 'job') {
     S.doc.busy[p.kind] = p.running;
     if (!p.running) S.aiLoading = false;
-    if (p.kind === 'notes' && !p.running) { S.run = null; refreshDoc(); return; }
-    if (S.tab === (p.kind === 'notes' ? 'notes' : 'test')) render();
+    if (p.kind === 'notes' && !p.running) {
+      S.run = null;
+      refreshDoc();
+      if (S.tab !== 'notes') notesEndedElsewhere(p.docId);
+      return;
+    }
+    if (S.tab === 'read' || S.tab === (p.kind === 'notes' ? 'notes' : 'test')) render();
     return;
   }
   if (channel === 'notes:reset') {
@@ -1232,7 +1359,7 @@ function onEvent(channel, p) {
   }
 }
 
-// Notes for a notebook that is not open right now have stopped: only say "ready" when they really are.
+// Notes that nobody is looking at right now have stopped: only say "ready" when they really are.
 async function notesEndedElsewhere(docId) {
   const r = await call(api.library.get(docId), { quiet: true });
   if (r.failed || !r.value || !r.value.notes) return; // removed meanwhile
@@ -1274,17 +1401,24 @@ async function start() {
   $('#settingsBtn').addEventListener('click', () => openSettings());
   $('#themeBtn').addEventListener('click', toggleTheme);
   $('#libBtn').addEventListener('click', openLibrary);
+  try { S.tabs = JSON.parse(localStorage.getItem('tabs')) || {}; } catch { /* start again */ }
+  V3.listen(() => { Reading.follow3d(); if (!S.doc || S.tab === 'notes') render(); });
   const search = $('#searchInput');
   search.addEventListener('input', () => {
     S.search = search.value;
     renderSidebar();
     const grid = $('#shelf');
-    if (grid) fillShelf(grid);
+    if (Shelf3d.on) Shelf3d.show();
+    else if (grid) fillShelf(grid);
     else if (S.search.trim() && S.doc) { openLibrary(); }
   });
   search.addEventListener('keydown', (e) => { if (e.key === 'Escape') { search.value = ''; S.search = ''; search.blur(); render(); } });
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); search.focus(); search.select(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); Reading.leaveFull(); search.focus(); search.select(); return; }
+    if ($('#modalRoot').children.length) return;
+    // fields outside the book keep their keys
+    const field = e.target.closest && e.target.closest('input, textarea, select');
+    if (Reading.wanted) { if (!field || Reading.owns(field)) Reading.key(e); return; }
     if (S.doc && S.tab === 'notes' && nbKey(e)) e.preventDefault();
   });
   window.addEventListener('resize', debounce(() => { if ($('#nbBook')) nbLayout(); }, 200));
@@ -1296,7 +1430,7 @@ async function start() {
     document.fonts.load('16px KaTeX_Main', 'x=1'),
     document.fonts.load('italic 16px KaTeX_Math', 'x'),
   ]).catch(() => {});
-  await loadDocs();
+  await Promise.all([loadDocs(), V3.init().catch((e) => console.warn('3D view:', e))]);
   render();
 }
 

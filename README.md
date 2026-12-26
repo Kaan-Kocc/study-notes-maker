@@ -8,7 +8,7 @@
 
 Yapay zeka tamamen senin bilgisayarında çalışır. Hesap, kart ya da API anahtarı yok; PDF'lerin hiçbir yere gönderilmez.
 
-![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-2.5.0-1d5c4d)
+![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-2.6.0-1d5c4d)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-555)
 ![Electron](https://img.shields.io/badge/Electron-45-47848f?logo=electron&logoColor=white)
 ![Yerel yapay zeka](https://img.shields.io/badge/yapay%20zeka-yerel%20%26%20%C3%BCcretsiz-2ea44f)
@@ -23,6 +23,8 @@ Yapay zeka tamamen senin bilgisayarında çalışır. Hesap, kart ya da API anah
 
 | | |
 |---|---|
+| 📖 **3D kitaplar** | PDF'lerin ve defterlerin ahşap bir kitaplıkta durur; tıkladığın kitap masada açılır, sayfaları gerçekten kıvrılarak çevrilir. İstersen tek düğmeyle düz görünüme geç. |
+| ✏️ **PDF okuyucu** | PDF'i ekle, hemen oku: içindekiler, arama, yer imleri ve dört renkli fosforlu kalem. Yapay zekayı indirmen gerekmez. |
 | 📚 **Not kütüphanesi** | Her PDF raftaki bir defter olur. Arama (Ctrl K) ile istediğin deftere anında ulaş. |
 | 📓 **Gerçek defter görünümü** | Notlar çizgili, sayfası çevrilebilen bir defterde; başlıklar, vurgular, tanım ve "dikkat" kutuları, tablolar. |
 | 🎚️ **Üç ayrıntı düzeyi** | *Kısa* (hızlı tekrar), *Normal* (çoğu kişi için ideal), *Ayrıntılı* (sınavda çıkabilecek her şey). |
@@ -36,6 +38,10 @@ Yapay zeka tamamen senin bilgisayarında çalışır. Hesap, kart ya da API anah
 ## 📸 Ekran görüntüleri
 
 <table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3d-kitaplik.png" alt="3D kitaplık" /><p align="center"><b>3D kitaplık</b></p></td>
+    <td width="50%"><img src="docs/screenshots/3d-okuma.png" alt="3D kitapta sayfa çevirme" /><p align="center"><b>3D kitapta sayfa çevirme</b></p></td>
+  </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/defter.png" alt="Defter görünümü" /><p align="center"><b>Defter görünümü</b></p></td>
     <td width="50%"><img src="docs/screenshots/kapak.png" alt="Defter kapağı" /><p align="center"><b>Defter kapağı</b></p></td>
@@ -51,8 +57,8 @@ Yapay zeka tamamen senin bilgisayarında çalışır. Hesap, kart ya da API anah
 
 ## 🚀 Nasıl kullanılır?
 
-1. Uygulamayı aç ve **"Yapay zekayı indir"** düğmesine bas (bir kez, yaklaşık 2,5 GB).
-2. **"PDF ekle"** ile bir PDF seç ya da pencereye sürükle.
+1. **"PDF ekle"** ile bir PDF seç ya da pencereye sürükle. PDF hemen kitap olarak açılır.
+2. Not ve test istiyorsan **"Yapay zekayı indir"** düğmesine bas (bir kez, yaklaşık 3 GB).
 3. **Defter** sekmesinde sayfa aralığını ve ayrıntı düzeyini seçip notları oluştur.
 4. **Deneme testi** sekmesinde soru sayısını ve türünü seçip testi oluştur.
 
