@@ -108,5 +108,5 @@ npm test
 ---
 
 <div align="center">
-<sub>Kaan tarafından geliştirildi.</sub>
+<sub>Kaan Koç tarafından geliştirildi.</sub>
 </div>
