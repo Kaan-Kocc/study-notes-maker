@@ -70,9 +70,11 @@ const Shelf3d = (() => {
     const tab = tabFor(id);
     if (tab === 'test') { openDoc(id); return; }
     me.leaving = true;
+    const { place } = S;
     const land = Reading.prepare(id, tab);
     try { land(await me.shelf.takeOut(id)); } catch (e) { console.warn('Shelf:', e); }
-    if (me === now) await openDoc(id);
+    // also when 3D was switched off or failed meanwhile: the person wants this book
+    if (me === now || (place === S.place && !S.doc)) await openDoc(id);
     if (me === now) { close(); if (!S.doc) show(); } // it did not open: a new shelf with the book in its place
   }
 
@@ -89,6 +91,7 @@ const Shelf3d = (() => {
   return {
     show,
     close,
+    news,
     get on() { return !!now; },
     /** The next time the shelf is shown, this book comes back to it. */
     comingBack(id) { returning = V3.on ? id : null; },

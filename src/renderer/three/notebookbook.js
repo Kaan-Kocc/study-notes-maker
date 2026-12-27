@@ -46,6 +46,10 @@ export async function openNotebook({ meta, notes, mode = nbMode(), ph = 720 }) {
   // What is taller than the paper is written smaller, on narrower lines; wide formulas and tables get smaller too.
   function fit(page) {
     const body = page.querySelector('.nb-body');
+    for (const el of body.querySelectorAll('pre')) { // a long line of code would become a hairline, so it goes on below
+      el.style.whiteSpace = 'pre-wrap';
+      el.style.overflowWrap = 'anywhere';
+    }
     for (const el of body.querySelectorAll('.katex-display, pre, table')) {
       const wide = Math.max(el.scrollWidth, el.offsetWidth);
       const free = Math.min(el.clientWidth || wide, el.parentElement.clientWidth);

@@ -27,8 +27,10 @@ export function pageSize(w, h) {
   const r = clamp(w / h, 0.45, 2.4);
   return { width: 19.4 * Math.sqrt(r), height: 19.4 / Math.sqrt(r) };
 }
+// From 800 pages on a book grows more and more slowly: real paper for 3000 pages would be a block that no page can bend over.
+const real = (leaves) => (leaves <= 400 ? leaves : 400 + 250 * (1 - Math.exp(-(leaves - 400) / 250)));
 /** Thickness of all leaves together: real paper for thick books, a little extra so that a thin one still looks like a book. */
-export const blockThickness = (leaves, base = LOOKS.book.base) => base + 0.0095 * leaves + 0.35 * (1 - Math.exp(-leaves / 40));
+export const blockThickness = (leaves, base = LOOKS.book.base) => base + 0.0095 * real(leaves) + 0.35 * (1 - Math.exp(-leaves / 40));
 
 /* ---------- the shape of a resting page ---------- */
 const STEEP = 58 * Math.PI / 180;                       // slope of the page where it leaves the binding
@@ -76,15 +78,17 @@ function lieOn(page, low, g) {
  */
 export function section({ width: W, leaves, left, away = 0, look = LOOKS.book }) {
   const T = blockThickness(leaves, look.base), f = clamp(left / Math.max(1, leaves), 0, 1);
+  const here = clamp(1 - away / Math.max(1, leaves), 0, 1);
   const side = (q) => {                                                              // q = share of the leaves on this side
-    const mine = T * q, h = Math.min(0.9 * Math.max(0, T - 2 * mine), W * 0.26);     // h = height of the board at the spine
+    // h = height of the board at the spine: the thicker other side lifts it. Leaves in the air lift nothing
+    const mine = T * q, h = Math.min(0.9 * Math.max(0, T * here - 2 * mine), W * 0.26);
     const g = Math.asin(h / (W + look.rim));                                         // and its slope down to the desk
     const a0 = (0.55 + 0.12 * T) * look.wide, a5 = (0.45 + 0.25 * T) * look.wide, a1 = 0.3 * look.wide;
     const xIn = a0 * 2 * (q - 0.5) * (q - 1) - a5 * 4 * q * (q - 1) + a1 * 2 * q * (q - 0.5);   // where the board starts
     const arch = mine > 0 ? 0.17 + 0.07 * mine : 0.03;                               // air under the top page
     return { mine, h, xIn, g, crest: h + look.board + mine + arch };
   };
-  const L = side(f), R = side(clamp(1 - f - away / Math.max(1, leaves), 0, 1));
+  const L = side(f), R = side(clamp(here - f, 0, 1));
   // bottom of the binding: below the lower side, but never so deep that print slides into it, nor below the spine.
   // An endpaper lies flat on its board, so it must not dip under the board's inner edge.
   const least = Math.max(look.strip + 0.03, ...[L, R].filter((s) => !s.mine).map((s) => s.h + look.board + 0.015));

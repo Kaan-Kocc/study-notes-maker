@@ -93,6 +93,14 @@ export async function createBookView(options) {
   let swinging = false; // the cover is opening
   let laid = 0; // counts how often the book was put on the desk
   const { width: W, height: H } = pageSize(size.w, size.h); // cm
+  // No book is as narrow or as wide as some PDFs. Such a page lies in the middle of its paper: { x, y, w, h } in parts of the paper.
+  const area = (() => {
+    const k = (size.w / size.h) / (W / H);
+    const [w, h] = Math.abs(k - 1) < 1e-6 ? [1, 1] : [Math.min(1, k), Math.min(1, 1 / k)];
+    return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+  })();
+  const toPaper = (x, y) => [area.x + x * area.w, area.y + y * area.h];
+  const toPage = (x, y) => [(x - area.x) / area.w, (y - area.y) / area.h];
 
   // ---------- pictures of the pages ----------
   const pages = new Map(); // page -> { n, pic, ink, face, have, stop, want, job, stale, late }
@@ -117,7 +125,7 @@ export async function createBookView(options) {
     const p = desk.onScreen('right', 0.5, 0.9);
     const q = desk.onScreen('right', 0.9, 0.9);
     wideAt1 = Math.hypot(q.left - p.left, q.top - p.top) / 0.4 / desk.zoom;
-    tall = wideAt1 * (size.h / size.w);
+    tall = wideAt1 * (H / W) * area.h;
   }
 
   function pageOf(n) {
@@ -133,7 +141,17 @@ export async function createBookView(options) {
   // Pages that lie on the desk or fly over it, and those the reader is going to.
   const inUse = () => new Set([onLeft(a), onRight(b), ...air.flatMap((e) => [onRight(e.p), onLeft(e.q)]), ...visible()].filter(Boolean));
 
-  function sorry(w, h) { // white paper with a line of text, for a page that cannot be drawn
+  /** A new picture of the whole paper, with the drawn page on it. */
+  function onSheet({ canvas, width, height }) {
+    // always a new canvas: the graphics chip cannot change the size of a picture it has
+    const pic = makeCanvas(Math.round(width / area.w), Math.round(height / area.h));
+    const ctx = pic.getContext('2d', { alpha: false });
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, pic.width, pic.height);
+    ctx.drawImage(canvas, Math.round(area.x * pic.width), Math.round(area.y * pic.height), width, height);
+    return pic;
+  }
+  function sorry(h) { // white paper with a line of text, for a page that cannot be drawn
+    const w = Math.round((h * W) / H);
     const c = makeCanvas(w, h);
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
@@ -154,13 +172,11 @@ export async function createBookView(options) {
       try {
         const got = await source.draw(p.n, { height, priority, signal: stop.signal, single: cols === 1 });
         if (stop.signal.aborted || dead) return;
-        // always a new canvas: the graphics chip cannot change the size of a picture it has
-        const pic = got.broken ? sorry(got.width, got.height) : makeCanvas(got.width, got.height);
-        if (!got.broken) pic.getContext('2d', { alpha: false }).drawImage(got.canvas, 0, 0, got.width, got.height);
+        const pic = got.broken ? sorry(Math.round(got.height / area.h)) : onSheet(got);
         if (got.canvas.close) got.canvas.close(); // an ImageBitmap: free its memory now
         arrived(p, pic, height);
       } catch (e) {
-        if (e.name !== 'AbortError' && !stop.signal.aborted && !dead && !p.have) arrived(p, sorry(Math.round((LOW * size.w) / size.h), LOW), 1);
+        if (e.name !== 'AbortError' && !stop.signal.aborted && !dead && !p.have) arrived(p, sorry(LOW), 1);
       } finally {
         if (p.stop === stop) p.stop = null;
       }
@@ -180,12 +196,16 @@ export async function createBookView(options) {
   function paint(p) {
     p.stale = p.late = false;
     if (!p.pic) return;
-    const { width: w, height: h } = p.pic;
+    const { width, height } = p.pic;
+    const [w, h] = [width * area.w, height * area.h];
     if (!marked(decorate, p.n, w, h)) { p.face = p.pic; p.ink = null; return; }
-    if (!p.ink || p.ink.width !== w || p.ink.height !== h) p.ink = makeCanvas(w, h);
+    if (!p.ink || p.ink.width !== width || p.ink.height !== height) p.ink = makeCanvas(width, height);
     const ctx = p.ink.getContext('2d', { alpha: false });
     ctx.drawImage(p.pic, 0, 0);
+    ctx.save();
+    ctx.translate(area.x * width, area.y * height);
     decorate(ctx, p.n, w, h);
+    ctx.restore();
     p.face = p.ink;
     if (alive()) desk.repaint(p.ink);
   }
@@ -378,6 +398,8 @@ export async function createBookView(options) {
       cols = c;
       goal = leavesFor(main);
       if (own) outdate();
+      for (const p of pages.values()) p.stale = true; // a page may lie on the other side now, and its bookmark hangs outside
+      for (const n of visible()) if (pages.has(n)) paint(pages.get(n));
       if (alive()) putBook();
       onShow(shown());
       work(0);
@@ -455,7 +477,8 @@ export async function createBookView(options) {
     zoom = next < 1.02 ? 1 : next;
     if (!alive() || swinging) return;
     const side = at && sideOf(at.page);
-    const keep = side ? { side, x: at.x, y: at.y } : centre();
+    const [x, y] = side ? toPaper(at.x, at.y) : [];
+    const keep = side ? { side, x, y } : centre();
     glide = null;
     desk.setView({ zoom, at: { side: keep.side, x: keep.x, y: keep.y }, under: desk.onScreen(keep.side, keep.x, keep.y) });
     moved();
@@ -498,14 +521,15 @@ export async function createBookView(options) {
     const q = rectOnScreen(page, rect);
     const r = el.getBoundingClientRect();
     if (q.left > r.left + 12 && q.left + q.width < r.right - 12 && q.top > r.top + 12 && q.top + q.height < r.bottom - 12) return;
-    lookAt({ side, x: rect[0] + rect[2] / 2, y: rect[1] + rect[3] / 2 }, 220);
+    const [x, y] = toPaper(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2);
+    lookAt({ side, x, y }, 220);
   }
   /** The box around a place on the bent page, in client px. */
   function rectOnScreen(page, [x, y, w, h]) {
     const side = sideOf(page);
     if (!side || !alive()) return null;
     const all = [];
-    for (let i = 0; i <= 6; i++) for (const v of [y, y + h]) all.push(desk.onScreen(side, clamp(x + (w * i) / 6, 0, 1), v));
+    for (let i = 0; i <= 6; i++) for (const v of [y, y + h]) all.push(desk.onScreen(side, ...toPaper(clamp(x + (w * i) / 6, 0, 1), v)));
     const left = Math.min(...all.map((p) => p.left));
     const top = Math.min(...all.map((p) => p.top));
     return { left, top, width: Math.max(...all.map((p) => p.left)) - left, height: Math.max(...all.map((p) => p.top)) - top };
@@ -527,13 +551,13 @@ export async function createBookView(options) {
   function paperAt(clientX, clientY, page = null) {
     const at = desk.pointAt(clientX, clientY);
     const n = at && at.on === 'page' ? pageOn(at.side) : null;
-    if (n && (!page || n === page)) return { page: n, x: at.x, y: at.y };
+    if (n && (!page || n === page)) { const [x, y] = toPage(at.x, at.y); return { page: n, x, y }; }
     const side = page && sideOf(page);
     if (!side) return null;
     ray(clientX, clientY);
     const [x, , z] = atHeight(turner.rest.top);
-    const far = side === 'right' ? x : 1 + x;
-    return { page, x: clamp(far, -0.2, 1.2), y: (z * W) / H + 0.5 };
+    const [far, y] = toPage(side === 'right' ? x : 1 + x, (z * W) / H + 0.5);
+    return { page, x: clamp(far, -0.2, 1.2), y };
   }
 
   // Which way a click beside the pages would turn, or on their outer part (part > 0); 0 = nowhere.
@@ -829,7 +853,7 @@ export async function createBookView(options) {
     setTheme,
     get zoom() { return zoom; },
     // the zoom at which one page is as wide as the window
-    get zoomWidth() { return clamp((el.clientWidth - 2 * MARGIN) / wideAt1, 1, MAX_ZOOM); },
+    get zoomWidth() { return clamp((el.clientWidth - 2 * MARGIN) / (wideAt1 * area.w), 1, MAX_ZOOM); },
     get twoPages() { return cols === 2; },
     setZoom,
     refresh(list = null) {

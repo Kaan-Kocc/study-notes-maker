@@ -73,6 +73,7 @@ const Reading = (() => {
   /** Draws the Read tab of S.doc. render() calls this all the time: a book that is open stays as it is. */
   function show() {
     const { id } = S.doc.meta;
+    if (id === S.removing) return; // its file could not be deleted while it is open
     if (now && now.id === id && now.tab === S.tab) {
       drawHead(now);
       if (now.reader && now.look !== lookOf()) speakAgain(now);
@@ -117,7 +118,8 @@ const Reading = (() => {
     reader.setTheme(isDark() ? 'dark' : 'light'); // changed while it was opening
     if (isFull()) reader.setFull(true);
     goToAsked(me);
-    if (me.kind !== (V3.on ? '3d' : 'flat')) follow3d(); // switched while the book was opening
+    if (me.look !== lookOf()) speakAgain(me); // the language or the letters were changed while the book was opening
+    else if (me.kind !== (V3.on ? '3d' : 'flat')) follow3d(); // switched while the book was opening
   }
 
   async function startReader(me, from) {

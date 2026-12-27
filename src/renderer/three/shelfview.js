@@ -335,8 +335,11 @@ export async function mountShelf(options) {
   room.addEventListener('focusout', () => { if (alive()) look(); });
   room.addEventListener('click', (e) => {
     const id = idAt(e);
-    if (!id || gone || flights) return;
-    if (id === 'add') onAdd(); else onOpen(id);
+    if (!id || gone || taking) return;
+    const go = () => { if (!gone) { if (id === 'add') onAdd(); else onOpen(id); } };
+    if (!flights) { go(); return; }
+    shelf.step(10); // a book that comes back or in lands now, nobody has to wait for it
+    setTimeout(go);
   });
   function onScroll() {
     if (!alive()) return;

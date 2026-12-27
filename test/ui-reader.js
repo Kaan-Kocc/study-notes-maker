@@ -75,7 +75,7 @@ function writeNotes(id) {
   const dir = path.join(userData, 'library', id);
   const at = Date.now();
   const sections = [[1, 6], [7, 14], [15, 30]].map(([from, to]) => ({
-    from, to, mode: 'text', status: 'done', error: '', markdown: `## Pages ${from} to ${to}\n- **Osmosis**: water moves towards more solute\n- **ATP**: energy for the cell`,
+    from, to, mode: 'text', status: 'done', error: '', markdown: `## Pages ${from} to ${to}\n- **Osmosis**: water moves towards more solute\n- **ATP**: energy for the cell${from === 1 ? '\n\n<b>Tip</b> about tags' : ''}`,
   }));
   fs.writeFileSync(path.join(dir, 'notes.json'), JSON.stringify({
     createdAt: at, status: 'done', error: '', timing: { started: at, seconds: 0 }, settings: { from: 1, to: 30, detail: 'standard', language: 'auto', lang: 'English', model: 'none' },
@@ -236,6 +236,12 @@ async function in3d(id) {
   await opened();
   await page.waitForSelector('.rd-book', { timeout: 60000 });
   check(await kind() === '3d' && await tab() === 'read', 'a book taken from the shelf opens on the desk');
+  await page.click('.read-head .link');
+  await page.waitForFunction(() => document.querySelector('#layer3d')?.style.zIndex === '5', null, { timeout: 60000, polling: 20 });
+  await page.evaluate((x) => document.querySelector(`.shelf3d > button[data-id="${x}"]`).click(), id);
+  await opened();
+  check(await docId() === id, 'a click while a book still flies back to the shelf counts, too');
+  await page.waitForSelector('.rd-book', { timeout: 60000 });
   const now = await pageNow();
   await page.click('.rd-3d');
   await page.waitForFunction(() => !document.querySelector('.rd-book') && document.querySelector('.rd-sheet'), null, { timeout: 30000 });
@@ -246,6 +252,8 @@ async function notebook3d(id) {
   part('The notebook in 3D');
   await page.evaluate((x) => openDoc(x, { tab: 'notes' }), id);
   await page.waitForSelector('#nbBook');
+  const blocks = await page.evaluate(() => nbBlocks(S.doc.notes).map((el) => el.textContent));
+  check(blocks.includes('<b>Tip</b> about tags'), 'HTML that the AI wrote is shown as text, not lost');
   await page.click('.nb-toolbar .switch-3d');
   await opened();
   check(await kind() === '3d' && await tab() === 'notes', 'the switch turns the notebook into a 3D book');

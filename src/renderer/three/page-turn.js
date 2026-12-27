@@ -615,6 +615,7 @@ function separate(a, b) {
 
 // ------------------------------------------------------------------------------------------------ the book
 
+const PATIENCE = 5; // seconds a free page may take; most need one
 const HANDS = { bottom: 0.8, middle: 0.5, top: 0.2 };
 
 export class Turner {
@@ -757,12 +758,12 @@ export class Turner {
     for (let i = leaves.length - 1; i >= 0; i--) if (leaves[i].side === 'right') this.land(leaves[i], leaves[i + 1]);
   }
 
-  // Down once it lies still on its rest curve and the leaf below is down too.
+  // Down once it lies still on its rest curve and the leaf below is down too. One that finds no rest is laid down in the end.
   land(leaf, below) {
     if (leaf.lying) return;
     const { right, left } = this.rest, u = clamp((leaf.lean - right.lean) / (left.lean - right.lean), 0, 1);
     leaf.progress = leaf.dir > 0 ? u : 1 - u;
-    if (leaf.grip || leaf.wait > 0 || (below && below.side === leaf.side && !below.landed) || leaf.away() > 8e-4) return;
+    if (leaf.grip || leaf.wait > 0 || (below && below.side === leaf.side && !below.landed) || (leaf.away() > 8e-4 && leaf.free < PATIENCE)) return;
     leaf.lie(leaf.side);
     leaf.landed = true;
     leaf.progress = (leaf.side === 'left') === (leaf.dir > 0) ? 1 : 0;

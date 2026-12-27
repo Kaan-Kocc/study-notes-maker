@@ -105,7 +105,7 @@ function esc(s) {
 
 marked.setOptions({ gfm: true, breaks: false });
 // Notes never need raw HTML: show any HTML in the AI's answer as plain text instead of running it.
-marked.use({ renderer: { html(token) { return esc(token.text || token.raw || ''); } } });
+marked.use({ renderer: { html(token) { const text = esc(token.text || token.raw || ''); return token.block ? `<p>${text}</p>\n` : text; } } });
 function mdToHtml(md) {
   // formulas are taken out first, so Markdown can't eat their backslashes, and drawn at the end
   let src = stripEmoji(String(md || ''));
@@ -714,8 +714,10 @@ async function removeDoc() {
   const ok = await confirmBox(t('removeTitle'), t('removeText', { name: S.doc.meta.name }), t('removeOk'), true);
   if (!ok) return;
   const id = S.currentId;
+  S.removing = id; // notes that are being written stop now, and that must not open the book again
   await Reading.close(); // the book is put away first, its file cannot be deleted while it is open
   const r = await call(api.library.remove(id));
+  S.removing = null;
   if (r.failed) { render(); return; }
   Reading.forget(id);
   delete S.tabs[id];
@@ -1308,6 +1310,7 @@ function onEvent(channel, p) {
   if (!S.doc || p.docId !== S.currentId) {
     if (channel === 'job' && !p.running && p.kind === 'notes') notesEndedElsewhere(p.docId);
     // the shelf shows which notebook is being written: bring it up to date
+    if (channel === 'job' && Shelf3d.on) Shelf3d.news();
     if (channel === 'job' && !S.doc && $('#shelf') && !$('#modalRoot').children.length) render();
     return;
   }
