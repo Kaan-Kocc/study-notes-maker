@@ -29,9 +29,19 @@ function isAbort(err, signal) {
 /** Tidies model output: removes stray text before the first heading and odd empty lines. */
 function tidyNotes(text) {
   let t = stripEmoji(String(text || '').replace(/<\/?think>/g, '')).trim();
-  const firstHeading = t.search(/^#{1,4}\s/m);
-  if (firstHeading > 0 && firstHeading < 400) t = t.slice(firstHeading);
-  t = t.replace(/^# (?!#)/gm, '## ');
+  // in a block of code "# …" is a comment and not a heading
+  let code = '';
+  const lines = t.split('\n').map((text) => {
+    const fence = (/^ {0,3}(`{3,}|~{3,})/.exec(text) || [])[1];
+    const inCode = !!code || !!fence;
+    if (!code) code = fence || ''; else if (fence && fence.startsWith(code) && !text.trim().slice(fence.length)) code = '';
+    return { text, inCode };
+  });
+  const first = lines.findIndex((l) => !l.inCode && /^#{1,4}\s/.test(l.text));
+  // "Sure! Here are your notes:" goes, notes that come before the first heading stay
+  const before = lines.slice(0, Math.max(0, first));
+  if (before.reduce((n, l) => n + l.text.length + 1, 0) < 400 && !before.some((l) => l.inCode || /^\s*([-*+>|]|\d+[.)]\s)/.test(l.text))) lines.splice(0, before.length);
+  t = lines.map((l) => (l.inCode ? l.text : l.text.replace(/^# (?!#)/, '## '))).join('\n');
   t = t.replace(/\n{3,}/g, '\n\n');
   if (!t || /no study content/i.test(t) && t.length < 80) return NO_CONTENT;
   return t;

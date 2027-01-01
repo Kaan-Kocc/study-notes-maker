@@ -383,6 +383,7 @@ async function addFiles(paths) {
   const several = pdfs.length > 1;
   if (several && S.doc) openLibrary();
   const place = S.place;
+  const asking = () => $('#modalRoot').children.length > 0; // a question about the open book is waiting for its answer
   const added = [];
   for (const file of pdfs) {
     const name = file.split(/[\\/]/).pop().replace(/\.pdf$/i, '');
@@ -405,7 +406,7 @@ async function addFiles(paths) {
   if (added.length !== 1) return;
   // the book opens at once, unless something else was opened while a big file was being read
   const [doc] = added;
-  if (!several && S.place === place) await openDoc(doc.id, { tab: 'read' }); else if (!S.doc) render();
+  if (!several && S.place === place && !asking()) await openDoc(doc.id, { tab: 'read' }); else if (!S.doc) render();
   const poor = doc.chars < doc.numPages * 100;
   toast(t(poor ? 'addedScanned' : 'added', { name: doc.name }), 'good');
 }
@@ -443,6 +444,7 @@ function setTab(tab) {
 
 async function openDoc(id, { tab = null } = {}) {
   const place = ++S.place;
+  await flushQuizSaves(); // or a test would come back without the last answer
   const r = await call(api.library.get(id));
   if (r.failed || place !== S.place) return;
   if (!r.value) { toast(t('err_not_found'), 'bad'); await loadDocs(); S.currentId = null; S.doc = null; render(); return; }
@@ -700,30 +702,31 @@ function renderDoc() {
     S.tab === 'notes' ? renderNotesTab() : renderTestTab());
 }
 
+// What a question is about is settled before it is asked: another book may be open by the time of the answer.
 async function renameDoc() {
-  const name = await promptBox(t('renameTitle'), t('name'), S.doc.meta.name);
+  const { id, name: old } = S.doc.meta;
+  const name = await promptBox(t('renameTitle'), t('name'), old);
   if (name === null || !name.trim()) return;
-  const r = await call(api.library.rename(S.currentId, name));
+  const r = await call(api.library.rename(id, name));
   if (r.failed) return;
-  S.doc.meta = r.value;
+  if (S.currentId === id && r.value) S.doc.meta = r.value;
   await loadDocs();
   render();
 }
 
 async function removeDoc() {
-  const ok = await confirmBox(t('removeTitle'), t('removeText', { name: S.doc.meta.name }), t('removeOk'), true);
+  const { id, name } = S.doc.meta;
+  const ok = await confirmBox(t('removeTitle'), t('removeText', { name }), t('removeOk'), true);
   if (!ok) return;
-  const id = S.currentId;
   S.removing = id; // notes that are being written stop now, and that must not open the book again
-  await Reading.close(); // the book is put away first, its file cannot be deleted while it is open
+  if (Reading.id === id) await Reading.close(); // the book is put away first, its file cannot be deleted while it is open
   const r = await call(api.library.remove(id));
   S.removing = null;
   if (r.failed) { render(); return; }
   Reading.forget(id);
   delete S.tabs[id];
   rememberTabs();
-  S.place++;
-  S.currentId = null; S.doc = null;
+  if (S.currentId === id) { S.place++; S.currentId = null; S.doc = null; }
   await loadDocs();
   render();
 }
@@ -936,17 +939,19 @@ function renderNotesForm() {
 }
 
 async function startNotes(opts) {
+  const id = S.currentId;
   if (await needAi()) return;
-  const r = await call(api.notes.start(S.currentId, opts));
+  const r = await call(api.notes.start(id, opts));
   if (r.failed) return;
-  S.doc.busy.notes = true;
+  if (S.currentId === id) S.doc.busy.notes = true;
 }
 
 async function redoNotes() {
+  const id = S.currentId;
   const ok = await confirmBox(t('newNotesTitle'), t('newNotesText'), t('newNotesOk'), true);
   if (!ok) return false;
-  const r = await call(api.notes.remove(S.currentId));
-  if (r.failed) return false;
+  const r = await call(api.notes.remove(id));
+  if (r.failed || S.currentId !== id) return false;
   S.doc.notes = null; S.notesForm = null;
   render();
   return true;
@@ -977,9 +982,10 @@ async function exportNotesPdf() {
   if (!r.failed && r.value) toast(t('saved', { path: r.value }), 'good');
 }
 async function copyNotes() {
+  const html = notesPrintHtml();
   const md = await call(api.notes.markdown(S.currentId));
   if (md.failed) return;
-  const r = await call(api.copyRich(notesPrintHtml(), md.value));
+  const r = await call(api.copyRich(html, md.value));
   if (!r.failed) toast(t('copied'), 'good');
 }
 async function saveMarkdown() {
@@ -1093,6 +1099,7 @@ async function createQuiz() {
   }
   await refreshDoc();
   if (r.value.made < f.count) toast(t('fewerQs', { made: r.value.made }), 'bad');
+  if (S.openQuizId) { toast(t('testReady'), 'good'); return; } // in the middle of another test: that one stays open
   S.openQuizId = r.value.id;
   if (S.tab !== 'test') { toast(t('testReady'), 'good'); return; }
   render();
@@ -1100,24 +1107,30 @@ async function createQuiz() {
 }
 
 async function deleteQuiz(q) {
+  const docId = S.currentId;
   const ok = await confirmBox(t('deleteTestTitle'), t('deleteTestText'), t('delete'), true);
   if (!ok) return;
-  const r = await call(api.quiz.remove(S.currentId, q.id));
+  const r = await call(api.quiz.remove(docId, q.id));
   if (r.failed) return;
   if (S.openQuizId === q.id) S.openQuizId = null;
   await refreshDoc();
 }
 
 // one timer per test, so answers in one test are not lost when another test is opened quickly
-const quizSaveTimers = new Map();
+const quizSaveTimers = new Map(); // test -> { timer, save }
 function saveQuizSoon(docId, quiz) {
   const key = docId + '/' + quiz.id;
-  clearTimeout(quizSaveTimers.get(key));
-  quizSaveTimers.set(key, setTimeout(() => {
+  clearTimeout(quizSaveTimers.get(key)?.timer);
+  const save = () => {
+    clearTimeout(quizSaveTimers.get(key)?.timer);
     quizSaveTimers.delete(key);
-    api.quiz.save(docId, { id: quiz.id, answers: quiz.answers, submitted: quiz.submitted, score: quiz.score });
-  }, 400));
+    return api.quiz.save(docId, { id: quiz.id, answers: quiz.answers, submitted: quiz.submitted, score: quiz.score });
+  };
+  quizSaveTimers.set(key, { save, timer: setTimeout(save, 400) });
 }
+/** Saves now what would be saved in a moment: the window closes, or the tests are read again from the disk. */
+function flushQuizSaves() { return Promise.allSettled([...quizSaveTimers.values()].map((q) => q.save())); }
+window.addEventListener('pagehide', flushQuizSaves);
 
 function scoreOf(quiz) {
   let right = 0; let total = 0; let unmarked = 0;
@@ -1307,6 +1320,8 @@ function onEvent(channel, p) {
     if (a) { a.done = p.done; a.total = p.total; renderSidebar(); }
     return;
   }
+  // the work could not start at all (for example the AI did not load). The notes on the disk know nothing of it.
+  if (channel === 'notes:state' && !p.counts) { toast(errText(p.error, p.detail), 'bad'); return; }
   if (!S.doc || p.docId !== S.currentId) {
     if (channel === 'job' && !p.running && p.kind === 'notes') notesEndedElsewhere(p.docId);
     // the shelf shows which notebook is being written: bring it up to date
@@ -1342,12 +1357,7 @@ function onEvent(channel, p) {
     return;
   }
   if (channel === 'notes:state') {
-    if (!S.doc.notes) {
-      // the job stopped before any notes existed (for example the AI could not start)
-      if (p.error) toast(errText(p.error, p.detail), 'bad');
-      refreshDoc();
-      return;
-    }
+    if (!S.doc.notes) { refreshDoc(); return; }
     Object.assign(S.doc.notes, { status: p.status, error: p.error, detail: p.detail });
     if (p.overview) S.doc.notes.overview = p.overview;
     if (S.run && S.run.docId === p.docId && typeof p.elapsed === 'number') S.run.elapsed = p.elapsed;

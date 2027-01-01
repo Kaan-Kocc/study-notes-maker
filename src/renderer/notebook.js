@@ -10,10 +10,22 @@ function nbMode() { return localStorage.getItem('nbHand') === '0' ? 'plain' : 'h
 
 const RECAP_RE = /📝|tekrar|recap|summary|özet|wiederholung|repaso|récap|riepilogo|resumo|samenvatting/i;
 
+/**
+ * Takes away the numbers the AI wrote before the headings of one part ("1.", "2)", "2.3"): the notebook has its own.
+ * A number that belongs to the words stays: "1914 Olayları", "3 types of rock", "19. Yüzyıl", "1. Dünya Savaşı".
+ */
+function dropNumbers(heads) {
+  const parts = heads.map((el) => /^\s*(\d+(?:\.\d+)+[.)]?|\d+[.)]?)\s+(\S[^]*)$/.exec(el.firstChild && el.firstChild.nodeType === 3 ? el.firstChild.textContent : ''));
+  const counted = heads.length > 1 && parts.every((m, i) => m && parseInt(m[1], 10) === parseInt(parts[0][1], 10) + i)
+    && new Set(heads.map((el, i) => el.textContent.trim().slice(parts[i][1].length).trim())).size === heads.length;
+  heads.forEach((el, i) => {
+    const m = parts[i];
+    if (m && (counted || /^\d+\.\d|\)$/.test(m[1]))) el.firstChild.textContent = m[2];
+  });
+}
 function numberHeading(el, num) {
-  // remove a number the AI may have written itself ("1.", "2.3", "1)")
   const first = el.firstChild;
-  if (first && first.nodeType === 3) first.textContent = first.textContent.replace(/^\s*\d+(\.\d+)*[.)]?\s+/, '');
+  if (first && first.nodeType === 3 && first.textContent.trimStart().startsWith(num + ' ')) first.textContent = first.textContent.trimStart().slice(num.length + 1);
   el.prepend(h('span', { class: 'nb-num' }, num));
 }
 
@@ -49,7 +61,14 @@ function nbBlocks(notes) {
     const tag = pagesLink(s);
     if (s.status === 'done' && s.markdown && s.markdown !== NO_CONTENT) {
       blocks.push(h('div', { class: 'nb-tag' }, tag));
-      for (let el of md(s.markdown)) {
+      const els = md(s.markdown);
+      dropNumbers(els.filter((el) => /^H[12]$/.test(el.tagName)));
+      let under = []; // the smaller headings below one main heading are counted together
+      for (const el of [...els, null]) {
+        if (el && el.tagName === 'H3' && !RECAP_RE.test(el.textContent)) under.push(el);
+        else if (!el || /^H[12]$/.test(el.tagName)) { dropNumbers(under); under = []; }
+      }
+      for (let el of els) {
         if (el.tagName === 'H1') { const e2 = h('h2', null); e2.innerHTML = el.innerHTML; el = e2; }
         if (el.tagName === 'H2') { n2++; n3 = 0; numberHeading(el, `${n2}.`); }
         else if (el.tagName === 'H3' && !RECAP_RE.test(el.textContent)) { if (!n2) n2 = 1; n3++; numberHeading(el, `${n2}.${n3}`); }

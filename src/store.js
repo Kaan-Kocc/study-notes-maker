@@ -57,7 +57,15 @@ class Library {
     this.root = root;
     fs.mkdirSync(root, { recursive: true });
     this.pagesCache = new Map();
-    this.saves = new Map(); // id -> the last save of reading.json, while it is running
+    this.saves = new Map(); // id (marks) or id/test -> the last save, while it is running
+  }
+
+  /** Runs jobs on the same file one after the other, so that the newest state is the one that stays. */
+  queue(key, job) {
+    const run = Promise.resolve(this.saves.get(key)).then(job);
+    const over = run.catch(() => {}).then(() => { if (this.saves.get(key) === over) this.saves.delete(key); });
+    this.saves.set(key, over);
+    return run;
   }
 
   dir(id) {
@@ -125,7 +133,8 @@ class Library {
 
   async remove(id) {
     this.pagesCache.delete(id);
-    await this.saves.get(id); // a file that is written now would stay behind
+    // a file that is written now would stay behind
+    await Promise.all([...this.saves].filter(([key]) => key === id || key.startsWith(id + '/')).map(([, over]) => over));
     await fsp.rm(this.dir(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
@@ -153,11 +162,7 @@ class Library {
     const data = cleanReading(state);
     if (!data) throw Object.assign(new Error('Nothing to save.'), { code: 'bad_request' });
     if (Buffer.byteLength(JSON.stringify(data)) > MAX_READING) throw Object.assign(new Error('Too many marks to save.'), { code: 'too_big' });
-    // one after the other, so that the newest state is the one that stays
-    const save = Promise.resolve(this.saves.get(id)).then(() => writeJsonAtomic(file, data));
-    const over = save.catch(() => {}).then(() => { if (this.saves.get(id) === over) this.saves.delete(id); });
-    this.saves.set(id, over);
-    await save;
+    await this.queue(id, () => writeJsonAtomic(file, data));
   }
   /** Resolves when nothing is being written any more. */
   async saved() { await Promise.all(this.saves.values()); }
@@ -184,9 +189,22 @@ class Library {
     if (!SAFE_ID.test(String(qid))) throw new Error('Bad id');
     return readJson(path.join(this.quizDir(id), qid + '.json'), null);
   }
+  /** Saves the answers of a test that is there. Counted in saved(), so the last answer is kept when the app closes. */
+  async answerQuiz(id, { id: qid, answers, submitted, score }) {
+    return this.queue(id + '/' + qid, async () => {
+      const quiz = await this.quiz(id, qid);
+      if (!quiz) throw Object.assign(new Error('This test is not there any more.'), { code: 'not_found' });
+      quiz.answers = answers && typeof answers === 'object' ? answers : {};
+      quiz.submitted = !!submitted;
+      quiz.score = score || null;
+      await this.saveQuiz(id, quiz);
+      return quiz;
+    });
+  }
   async deleteQuiz(id, qid) {
     if (!SAFE_ID.test(String(qid))) throw new Error('Bad id');
-    await fsp.rm(path.join(this.quizDir(id), qid + '.json'), { force: true });
+    const file = path.join(this.quizDir(id), qid + '.json');
+    await this.queue(id + '/' + qid, () => fsp.rm(file, { force: true }));
   }
 }
 

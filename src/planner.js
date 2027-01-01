@@ -26,8 +26,8 @@ function isPoorPage(text) {
 
 /**
  * Splits pages [from..to] into parts.
- * Runs of 3+ unreadable pages (or any unreadable page when most of the range is unreadable)
- * become 'pdf' parts, which are handled as real PDF pages rather than extracted text.
+ * Runs of 3+ unreadable pages (or the whole range, when no page of it can be read) become 'pdf' parts,
+ * which the local AI skips. Readable pages are always text, also in a PDF that is mostly scanned.
  */
 function planChunks(pages, from, to, targetChars, opts = {}) {
   const maxTextPages = opts.maxTextPages || MAX_TEXT_PAGES_PER_CHUNK;
@@ -35,12 +35,10 @@ function planChunks(pages, from, to, targetChars, opts = {}) {
   const range = pages.filter((p) => p.n >= from && p.n <= to);
   if (range.length === 0) return [];
   const poor = range.map((p) => isPoorPage(p.text));
-  const poorCount = poor.filter(Boolean).length;
-  const mostlyPoor = poorCount / range.length > 0.5;
 
   // mark pages that should go as PDF
   const asPdf = new Array(range.length).fill(false);
-  if (mostlyPoor) {
+  if (poor.every(Boolean)) {
     asPdf.fill(true);
   } else {
     let i = 0;

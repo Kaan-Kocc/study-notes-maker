@@ -465,3 +465,29 @@ test('emojis are removed from notes, symbols are kept', () => {
   assert.equal(stripEmoji('A → B ↔ C, 5 × 3, 20 °C © 2024'), 'A → B ↔ C, 5 × 3, 20 °C © 2024');
   assert.ok(!/🗺|📌/.test(tidyNotes('## 🗺️ Map\n> 📌 **Tanım:** y')));
 });
+
+test('notes: code stays as it is, and only chatter before the first heading is cut', () => {
+  const code = '## Loops\n```python\n# add one\nx = 1\n```';
+  assert.equal(tidyNotes(code), code);
+  assert.equal(tidyNotes('```python\n# add one\nx = 1\n```\n# Loops'), '```python\n# add one\nx = 1\n```\n## Loops');
+  assert.equal(tidyNotes('- first point\n### Later\n- x'), '- first point\n### Later\n- x');
+});
+
+test('the readable pages of a mostly scanned PDF are used', () => {
+  const pages = Array.from({ length: 10 }, (_, i) => (i < 4 ? textPage(i + 1) : { n: i + 1, text: '' }));
+  assert.deepEqual(planChunks(pages, 1, 10, 9000).map((c) => [c.from, c.to, c.mode]), [[1, 4, 'text'], [5, 10, 'pdf']]);
+  assert.ok(estimateQuiz(pages, 1, 10, 5, SPEED).parts > 0);
+});
+
+test('answers: the last one stays, saved() waits for it, and a deleted test does not come back', async () => {
+  const { lib, meta } = await setupLib('small_textbook.pdf');
+  await lib.saveQuiz(meta.id, { id: 'q1', createdAt: 1, settings: {}, questions: [], answers: {}, submitted: false });
+  for (let i = 0; i < 20; i++) lib.answerQuiz(meta.id, { id: 'q1', answers: { 0: { choice: i } } });
+  await lib.saved();
+  assert.deepEqual((await lib.quiz(meta.id, 'q1')).answers, { 0: { choice: 19 } });
+  const late = lib.answerQuiz(meta.id, { id: 'q1', answers: {} });
+  const gone = lib.deleteQuiz(meta.id, 'q1');
+  await Promise.all([late, gone]);
+  assert.equal(await lib.quiz(meta.id, 'q1'), null);
+  await assert.rejects(lib.answerQuiz(meta.id, { id: 'q1', answers: {} }), { code: 'not_found' });
+});

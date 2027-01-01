@@ -309,15 +309,7 @@ function registerIpc() {
     }
   });
   handle('quiz:cancel', (id) => { if (currentJob && currentJob.docId === id && currentJob.kind === 'quiz') currentJob.ctrl.abort(); return true; });
-  handle('quiz:save', async (id, quiz) => {
-    const existing = await lib.quiz(id, quiz.id);
-    if (!existing) throw new JobError('not_found');
-    existing.answers = quiz.answers && typeof quiz.answers === 'object' ? quiz.answers : {};
-    existing.submitted = !!quiz.submitted;
-    existing.score = quiz.score || null;
-    await lib.saveQuiz(id, existing);
-    return existing;
-  });
+  handle('quiz:save', (id, quiz) => lib.answerQuiz(id, quiz));
   handle('quiz:delete', (id, qid) => lib.deleteQuiz(id, qid));
 
   handle('export:pdf', (title, bodyHtml, fileName) => exportPdf(title, bodyHtml, fileName));
@@ -405,7 +397,7 @@ app.on('window-all-closed', () => {
   app.quit();
 });
 
-// The window sends the last page and marks while it closes: let them reach the disk.
+// The window sends the last page, marks and test answers while it closes: let them reach the disk.
 let savedAll = false;
 app.on('will-quit', (e) => {
   if (savedAll || !gpu) return;
